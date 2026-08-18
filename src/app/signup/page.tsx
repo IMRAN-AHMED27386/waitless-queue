@@ -51,7 +51,7 @@ export default function Signup() {
   const [businessName, setBusinessName] = useState("");
   const [cats, setCats] = useState<Category[]>([]);
   const [category, setCategory] = useState("");
-  const [country, setCountry] = useState(DEFAULT_COUNTRIES[0].code);
+  const [country, setCountry] = useState("IN");
   const [location, setLocation] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [email, setEmail] = useState("");
@@ -239,7 +239,7 @@ export default function Signup() {
                 <input
                   value={location}
                   onChange={(e) => { setLocation(e.target.value); setFieldErrs(prev => ({...prev, location: undefined})); }}
-                  placeholder="New York"
+                  placeholder="India"
                   className={`w-full px-[14px] py-3 rounded-xl border bg-white text-[0.92rem] text-ink outline-none transition ${
                     fieldErrs.location 
                       ? "border-red-500 bg-red-50/30 focus:border-red-500 focus:shadow-[0_0_0_3px_rgba(239,68,68,.15)]" 
@@ -255,7 +255,7 @@ export default function Signup() {
                 <input
                   value={ownerName}
                   onChange={(e) => { setOwnerName(e.target.value); setFieldErrs(prev => ({...prev, ownerName: undefined})); }}
-                  placeholder="John Doe"
+                  placeholder="IMRAN AHMED"
                   className={`w-full px-[14px] py-3 rounded-xl border bg-white text-[0.92rem] text-ink outline-none transition ${
                     fieldErrs.ownerName 
                       ? "border-red-500 bg-red-50/30 focus:border-red-500 focus:shadow-[0_0_0_3px_rgba(239,68,68,.15)]" 
@@ -271,7 +271,7 @@ export default function Signup() {
                 <input
                   value={email}
                   onChange={(e) => { setEmail(e.target.value); setFieldErrs(prev => ({...prev, email: undefined})); setErr(""); }}
-                  placeholder="you@business.com"
+                  placeholder="admin@business.com"
                   type="email"
                   className={`w-full px-[14px] py-3 rounded-xl border bg-white text-[0.92rem] text-ink outline-none transition ${
                     fieldErrs.email 
