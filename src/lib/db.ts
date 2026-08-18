@@ -371,6 +371,12 @@ export function listenStaff(businessId: string, cb: (staff: StaffUser[]) => void
   return onSnapshot(q, (snap) => cb(snap.docs.map(d => ({ id: d.id, ...d.data() } as StaffUser))), (err) => console.error("listenStaff error:", err));
 }
 
+/** Real-time list of every admin user on the platform (for the super-admin dashboard). */
+export function listenAllAdmins(cb: (admins: StaffUser[]) => void) {
+  const q = query(collection(db, "users"), where("role", "==", "admin"));
+  return onSnapshot(q, (snap) => cb(snap.docs.map(d => ({ id: d.id, ...d.data() } as StaffUser))));
+}
+
 export function addStaffUserRecord(uid: string, data: { email: string; name: string; businessId: string }) {
   return setDoc(doc(db, "users", uid), { ...data, role: "staff" });
 }

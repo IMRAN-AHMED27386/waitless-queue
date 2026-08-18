@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listenBusinesses, addBusiness, updateBusiness, removeBusiness, listenCategories, addCategory, removeCategory, updateCategory, type Category } from "@/lib/db";
+import { listenBusinesses, addBusiness, updateBusiness, removeBusiness, listenCategories, addCategory, removeCategory, updateCategory, listenAllAdmins, type Category, type StaffUser } from "@/lib/db";
 import { useAuthGuard, signOutUser } from "@/lib/auth";
 import Modal, { Field, inputCls } from "@/components/Modal";
 import { DEFAULT_COUNTRIES, countryByCode } from "@/lib/countries";
@@ -77,6 +77,9 @@ export default function Super() {
 
   useEffect(() => listenBusinesses((b) => { setRows(b as Row[]); setLoaded(true); }), []);
   useEffect(() => listenCategories(setCats), []);
+  const [admins, setAdmins] = useState<StaffUser[]>([]);
+  useEffect(() => listenAllAdmins(setAdmins), []);
+  const adminByBiz = useMemo(() => { const m: Record<string, StaffUser> = {}; admins.forEach(a => { if (a.businessId) m[a.businessId] = a; }); return m; }, [admins]);
 
   function flash(m: string) { setToast(m); window.setTimeout(() => setToast(null), 2000); }
   function openNew() { setForm({ name: "", category: cats[0]?.name ?? "", country: "US", location: "", plan: "free", status: "active", billingCycle: "monthly", monthlyTokens: 0 }); setModal({ mode: "new" }); }
@@ -261,6 +264,7 @@ export default function Super() {
                         <td className="py-4 pr-3">
                           <div className="font-bold text-ink text-[1.05rem]">{r.name}</div>
                           <div className="text-[0.8rem] text-ink-3 font-medium mt-1 flex items-center gap-1.5">{countryByCode(r.country ?? "US")?.flag} {r.location}</div>
+                          {adminByBiz[r.id] && <div className="text-[0.75rem] text-ink-3/70 font-medium mt-0.5 truncate max-w-[220px]" title={adminByBiz[r.id].email}>✉️ {adminByBiz[r.id].email}</div>}
                         </td>
                         <td className="py-4 pr-3 text-[0.9rem] font-medium text-ink whitespace-nowrap">{r.categoryIcon} {r.category}</td>
                         <td className="py-4 pr-3">
@@ -314,6 +318,15 @@ export default function Super() {
       {/* MODALS */}
       {modal && (
         <Modal title={modal.mode === "new" ? "Onboard business" : `Manage · ${modal.row.name}`} onClose={() => setModal(null)}>
+          {modal.mode === "manage" && adminByBiz[modal.row.id] && (
+            <div className="flex items-center gap-3 bg-surface-2/60 border border-border rounded-[14px] px-4 py-3 mb-4">
+              <div className="w-9 h-9 rounded-full bg-[rgba(114,9,183,.1)] grid place-items-center text-[1rem]">👤</div>
+              <div className="flex-1 min-w-0">
+                <div className="text-[0.9rem] font-bold text-ink truncate">{adminByBiz[modal.row.id].name}</div>
+                <div className="text-[0.8rem] font-medium text-ink-3 truncate">{adminByBiz[modal.row.id].email}</div>
+              </div>
+            </div>
+          )}
           <Field label="Business name"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Acme Clinic" /></Field>
           <div className={modal.mode === "new" ? "grid grid-cols-3 gap-4" : "grid grid-cols-2 gap-4"}>
             <Field label="Category"><select className={inputCls} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{cats.map((c) => <option key={c.name} value={c.name}>{c.icon} {c.name}</option>)}</select></Field>
