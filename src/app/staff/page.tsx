@@ -21,6 +21,7 @@ export default function Staff() {
   const bizId = user?.businessId ?? "";
   const [bizName, setBizName] = useState("—");
   const [svcId, setSvcId] = useState("ALL");
+  const [globalSvcId, setGlobalSvcId] = useState<string | null>(null);
   const [allServices, setAllServices] = useState<Svc[]>([]);
   const [svc, setSvc] = useState<Svc | null>(null);
   const [queue, setQueue] = useState<Tok[]>([]);
@@ -129,6 +130,8 @@ export default function Staff() {
     const optimisticNext = queue.length > 0 ? queue[0] : null;
     if (svcId !== "ALL") {
       setSvc((prev) => prev ? { ...prev, currentServing: optimisticNext ? optimisticNext.numericValue : 0 } : prev);
+    } else {
+      setGlobalSvcId(targetSvcId);
     }
     if (optimisticNext) setQueue((prev) => prev.filter(t => t.id !== optimisticNext.id));
 
@@ -153,24 +156,27 @@ export default function Staff() {
   }
 
   function openTransfer() {
-    if (svcId === "ALL") return flash("Select a specific service from the dropdown to transfer customers.");
     if (busy) return;
-    if (!svc?.currentServing) { flash("No customer at the counter to transfer."); return; }
+    const activeSvc = svcId === "ALL" ? allServices.find((s) => s.id === globalSvcId) : svc;
+    if (!activeSvc?.currentServing) { flash("No customer at the counter to transfer."); return; }
     setShowTransfer(true);
   }
 
   async function doTransfer() {
     if (!transferRoom || busy) return;
+    const activeSvc = svcId === "ALL" ? allServices.find((s) => s.id === globalSvcId) : svc;
+    if (!activeSvc) return;
     setBusy(true);
     
     // Optimistic UI
-    setSvc((prev) => prev ? { ...prev, currentServing: 0 } : prev);
+    if (svcId !== "ALL") setSvc((prev) => prev ? { ...prev, currentServing: 0 } : prev);
 
     try {
-      const r = await transferToken(bizId, svcId, "", transferRoom);
+      const r = await transferToken(bizId, activeSvc.id, "", transferRoom);
       setShowTransfer(false);
       setTransferRoom("");
-      flash(`Sent ${serving} to ${r.toName}`);
+      const servingTxt = activeSvc.currentServing ? `${activeSvc.prefix}-${activeSvc.currentServing}` : "—";
+      flash(`Sent ${servingTxt} to ${r.toName}`);
     } catch (e) {
       flash(e instanceof Error ? e.message : "Transfer failed.");
     }
@@ -178,25 +184,27 @@ export default function Staff() {
   }
 
   async function doPark() {
-    if (svcId === "ALL") return flash("Select a specific service from the dropdown to park customers.");
     if (busy) return;
-    if (!svc?.currentServing) { flash("No customer at the counter to park."); return; }
+    const activeSvc = svcId === "ALL" ? allServices.find((s) => s.id === globalSvcId) : svc;
+    if (!activeSvc?.currentServing) { flash("No customer at the counter to park."); return; }
     setBusy(true);
     try {
-      const r = await parkToken(bizId, svcId);
+      const r = await parkToken(bizId, activeSvc.id);
       flash(`${r.number} parked — their spot is held. Call the next customer.`);
+      if (svcId === "ALL") setGlobalSvcId(null);
     } catch (e) {
       flash(e instanceof Error ? e.message : "Could not park.");
     }
     setBusy(false);
   }
 
-  async function doRecall(tokenId: string, number: string) {
+  async function doRecall(tokenId: string, number: string, targetSvcId?: string) {
     if (busy) return;
     setBusy(true);
     try {
-      await recallToken(bizId, svcId, tokenId);
+      await recallToken(bizId, targetSvcId || svcId, tokenId);
       flash(`Recalled ${number} — now serving.`);
+      if (svcId === "ALL" && targetSvcId) setGlobalSvcId(targetSvcId);
     } catch (e) {
       flash(e instanceof Error ? e.message : "Could not recall.");
     }
@@ -204,17 +212,16 @@ export default function Staff() {
   }
 
   async function doDelay(mins: number) {
-    if (svcId === "ALL") { setShowDelay(false); return flash("Select a specific service from the dropdown to announce a delay."); }
+    const activeSvc = svcId === "ALL" ? allServices.find((s) => s.id === globalSvcId) : svc;
+    if (!activeSvc) { setShowDelay(false); return flash("No active service to delay."); }
     if (busy) return;
     setBusy(true);
     try {
-      const r = await setDelay(bizId, svcId, mins);
+      await setDelay(bizId, activeSvc.id, mins);
       setShowDelay(false);
-      flash(mins > 0
-        ? `Delay of +${mins} min announced — ${r.notified} of ${r.waiting} waiting notified`
-        : `Delay cleared — ${r.notified} of ${r.waiting} waiting notified`);
-    } catch (e) {
-      flash(e instanceof Error ? e.message : "Could not set delay.");
+      flash(`Announced a ${mins} min delay for ${activeSvc.name}.`);
+    } catch(e) {
+      flash(e instanceof Error ? e.message : "Could not announce delay.");
     }
     setBusy(false);
   }
@@ -233,8 +240,9 @@ export default function Staff() {
     router.replace("/login");
   }
 
-  const serving = svc && svc.currentServing > 0 ? `${svc.prefix}-${svc.currentServing}` : "—";
-  const svcName = svc?.name ?? "";
+  const activeSvc = svcId === "ALL" ? allServices.find(s => s.id === globalSvcId) : svc;
+  const serving = activeSvc && activeSvc.currentServing > 0 ? `${activeSvc.prefix}-${activeSvc.currentServing}` : "—";
+  const svcName = activeSvc?.name ?? "";
   const q = query.trim().toLowerCase();
   const shown = queue
     .filter((t) => filter !== "Priority" || t.priority === "vip" || t.priority === "emergency")
@@ -380,17 +388,17 @@ export default function Staff() {
                           <div className="font-bold text-ink text-[0.9rem] truncate">{p.customerName}</div>
                           <div className="text-[0.7rem] text-ink-3 font-medium">parked {p.mins === 0 ? "just now" : `${p.mins} min ago`}</div>
                         </div>
-                        <button onClick={() => doRecall(p.id, p.number)} disabled={busy} className="text-[0.75rem] font-bold px-4 py-2 rounded-lg text-white bg-acc hover:bg-acc/90 transition shadow-sm disabled:opacity-50">Recall</button>
+                        <button onClick={() => doRecall(p.id, p.number, p.serviceId)} disabled={busy} className="text-[0.75rem] font-bold px-4 py-2 rounded-lg text-white bg-acc hover:bg-acc/90 transition shadow-sm disabled:opacity-50">Recall</button>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              <button onClick={() => { setDelayPick(svc?.delayMins || 15); setShowDelay(true); }}
+              <button onClick={() => { setDelayPick(activeSvc?.delayMins || 15); setShowDelay(true); }}
                 className="w-full mb-4 py-3.5 rounded-[14px] border text-[0.85rem] font-bold transition flex items-center justify-center gap-2 bg-white shadow-sm border-border hover:bg-surface-2"
-                style={(svc?.delayMins ?? 0) > 0 ? { background: "rgba(247,127,0,.08)", borderColor: "rgba(247,127,0,.3)", color: "#f77f00" } : { color: "var(--t2)" }}>
-                <span className="text-lg">⏳</span> {(svc?.delayMins ?? 0) > 0 ? `Delayed +${svc?.delayMins} min — tap to update` : "Announce a delay"}
+                style={(activeSvc?.delayMins ?? 0) > 0 ? { background: "rgba(247,127,0,.08)", borderColor: "rgba(247,127,0,.3)", color: "#f77f00" } : { color: "var(--t2)" }}>
+                <span className="text-lg">⏳</span> {(activeSvc?.delayMins ?? 0) > 0 ? `Delayed +${activeSvc?.delayMins} min — tap to update` : "Announce a delay"}
               </button>
 
               {bizDoc?.featureToggles?.emergency !== false && (
