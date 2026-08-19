@@ -37,6 +37,8 @@ export default function Analytics() {
     let cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (period === "This Week") cutoff = new Date(now.getTime() - 7 * 86400000);
     else if (period === "This Month") cutoff = new Date(now.getTime() - 30 * 86400000);
+    else if (period === "This Year") cutoff = new Date(now.getTime() - 365 * 86400000);
+    else if (period === "All Time") cutoff = new Date(0);
     return listenBusinessTokens(bizId, cutoff, setTokens);
   }, [bizId, period]);
 
@@ -148,7 +150,7 @@ export default function Analytics() {
                 </select>
               )}
               <select value={period} onChange={(e) => setPeriod(e.target.value)} className="text-[0.9rem] font-bold px-4 py-3 rounded-[14px] border border-border bg-white outline-none hover:border-ink-3 transition shadow-sm cursor-pointer">
-                <option>Today</option><option>This Week</option><option>This Month</option>
+                <option>Today</option><option>This Week</option><option>This Month</option><option>This Year</option><option>All Time</option>
               </select>
               <button onClick={downloadCSV} className="text-[0.9rem] font-bold px-6 py-3.5 rounded-[14px] text-white transition shadow-[0_12px_24px_rgba(2,132,199,0.25)] hover:-translate-y-0.5 flex items-center gap-2" style={{ background: "#0ea5e9" }}>
                 📥 Download CSV

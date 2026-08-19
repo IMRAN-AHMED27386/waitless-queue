@@ -228,14 +228,29 @@ export function updateBusiness(businessId: string, data: Record<string, unknown>
 }
 
 export function listenQueue(businessId: string, serviceId: string, cb: (t: Tok[]) => void) {
-  const q = query(
-    collection(db, "tokens"),
-    where("businessId", "==", businessId),
-    where("serviceId", "==", serviceId),
-    where("status", "==", "waiting"),
-    orderBy("numericValue")
-  );
-  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Tok)));
+  let q;
+  if (serviceId === "ALL") {
+    q = query(
+      collection(db, "tokens"),
+      where("businessId", "==", businessId),
+      where("status", "==", "waiting")
+    );
+  } else {
+    q = query(
+      collection(db, "tokens"),
+      where("businessId", "==", businessId),
+      where("serviceId", "==", serviceId),
+      where("status", "==", "waiting"),
+      orderBy("numericValue")
+    );
+  }
+  return onSnapshot(q, (snap) => {
+    let docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Tok);
+    if (serviceId === "ALL") {
+      docs.sort((a, b) => (a.createdAt?.toDate?.()?.getTime() || 0) - (b.createdAt?.toDate?.()?.getTime() || 0));
+    }
+    cb(docs);
+  });
 }
 
 /** Token issuance runs server-side (Cloud Function) so the number can't be faked. */
@@ -266,12 +281,21 @@ export type ParkedTok = Tok & { parkedDate: Date | null };
 
 /** Live list of customers parked (held) for a service. */
 export function listenParked(businessId: string, serviceId: string, cb: (t: ParkedTok[]) => void) {
-  const q = query(
-    collection(db, "tokens"),
-    where("businessId", "==", businessId),
-    where("serviceId", "==", serviceId),
-    where("status", "==", "parked"),
-  );
+  let q;
+  if (serviceId === "ALL") {
+    q = query(
+      collection(db, "tokens"),
+      where("businessId", "==", businessId),
+      where("status", "==", "parked")
+    );
+  } else {
+    q = query(
+      collection(db, "tokens"),
+      where("businessId", "==", businessId),
+      where("serviceId", "==", serviceId),
+      where("status", "==", "parked")
+    );
+  }
   return onSnapshot(q, (snap) => cb(snap.docs.map((d) => {
     const x = d.data() as Record<string, unknown> & { parkedAt?: { toDate?: () => Date } };
     return { id: d.id, ...(x as object), parkedDate: x.parkedAt?.toDate ? x.parkedAt.toDate() : null } as ParkedTok;

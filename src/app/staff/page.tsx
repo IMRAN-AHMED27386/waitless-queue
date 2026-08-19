@@ -20,7 +20,7 @@ export default function Staff() {
   const router = useRouter();
   const bizId = user?.businessId ?? "";
   const [bizName, setBizName] = useState("—");
-  const [svcId, setSvcId] = useState("");
+  const [svcId, setSvcId] = useState("ALL");
   const [allServices, setAllServices] = useState<Svc[]>([]);
   const [svc, setSvc] = useState<Svc | null>(null);
   const [queue, setQueue] = useState<Tok[]>([]);
@@ -87,15 +87,18 @@ export default function Staff() {
   const bizServices = allServices.filter((s) => s.businessId === bizId);
 
   useEffect(() => {
-    if (bizServices.length && !bizServices.some((s) => s.id === svcId)) setSvcId(bizServices[0].id);
-  }, [bizId, allServices]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!bizId || !svcId) return;
+    if (!bizId || svcId === "ALL") return;
     const u1 = listenService(bizId, svcId, setSvc);
     const u2 = listenQueue(bizId, svcId, setQueue);
     const u3 = listenParked(bizId, svcId, setParked);
     return () => { u1(); u2(); u3(); };
+  }, [bizId, svcId]);
+
+  useEffect(() => {
+    if (svcId === "ALL") {
+      const u = listenQueue(bizId, "ALL", setQueue);
+      return () => u();
+    }
   }, [bizId, svcId]);
 
   useEffect(() => {
@@ -110,19 +113,27 @@ export default function Staff() {
 
   async function advance(kind: "next" | "noshow") {
     if (busy) return;
+    if (svcId === "ALL" && queue.length === 0) {
+      flash("No one waiting in any queue.");
+      return;
+    }
+
+    const targetSvcId = svcId === "ALL" ? queue[0].serviceId : svcId;
+    const targetSvc = svcId === "ALL" ? allServices.find(s => s.id === targetSvcId) : svc;
     
-    // Only increment stats if there was actually someone at the desk
-    const hadCurrent = (svc?.currentServing || 0) > 0;
+    const hadCurrent = (targetSvc?.currentServing || 0) > 0;
     
     setBusy(true);
     
     // Optimistic UI update for instant feedback
     const optimisticNext = queue.length > 0 ? queue[0] : null;
-    setSvc((prev) => prev ? { ...prev, currentServing: optimisticNext ? optimisticNext.numericValue : 0 } : prev);
+    if (svcId !== "ALL") {
+      setSvc((prev) => prev ? { ...prev, currentServing: optimisticNext ? optimisticNext.numericValue : 0 } : prev);
+    }
     if (optimisticNext) setQueue((prev) => prev.filter(t => t.id !== optimisticNext.id));
 
     try {
-      const num = await advanceQueue(bizId, svcId, user?.name, kind);
+      const num = await advanceQueue(bizId, targetSvcId, user?.name, kind);
       
       if (hadCurrent) {
         if (kind === "next") updateStats("served");
@@ -133,7 +144,7 @@ export default function Staff() {
         flash("Queue is empty."); 
       } else {
         const tag = kind === "noshow" ? "No-show · " : "";
-        flash(`${tag}Now serving ${svc?.prefix}-${num}`);
+        flash(`${tag}Now serving ${targetSvc?.prefix}-${num}`);
       }
     } catch (e) {
       flash(e instanceof Error ? e.message : "Error advancing queue");
@@ -142,6 +153,7 @@ export default function Staff() {
   }
 
   function openTransfer() {
+    if (svcId === "ALL") return flash("Select a specific service from the dropdown to transfer customers.");
     if (busy) return;
     if (!svc?.currentServing) { flash("No customer at the counter to transfer."); return; }
     setShowTransfer(true);
@@ -166,6 +178,7 @@ export default function Staff() {
   }
 
   async function doPark() {
+    if (svcId === "ALL") return flash("Select a specific service from the dropdown to park customers.");
     if (busy) return;
     if (!svc?.currentServing) { flash("No customer at the counter to park."); return; }
     setBusy(true);
@@ -191,6 +204,7 @@ export default function Staff() {
   }
 
   async function doDelay(mins: number) {
+    if (svcId === "ALL") { setShowDelay(false); return flash("Select a specific service from the dropdown to announce a delay."); }
     if (busy) return;
     setBusy(true);
     try {
@@ -279,6 +293,7 @@ export default function Staff() {
             </div>
             <div className="flex items-center gap-3 flex-wrap">
               <select value={svcId} onChange={(e) => setSvcId(e.target.value)} className={selCls} title="Service / counter">
+                <option value="ALL">All Services</option>
                 {bizServices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
@@ -307,7 +322,7 @@ export default function Staff() {
                   <span className="font-bold text-[1.1rem] px-4 py-2 rounded-xl" style={{ background: "#06D6A0", color: "#0D1B3E" }}>{serving}</span>
                   <div className="flex-1">
                     <div className="font-bold text-ink text-[1rem]">Now serving</div>
-                    <div className="text-[0.8rem] text-ink-3 font-medium">{svcName}</div>
+                    <div className="text-[0.8rem] text-ink-3 font-medium">{svcId === "ALL" ? "Global Mode" : svcName}</div>
                   </div>
                   <span className="text-[0.75rem] font-bold px-3 py-1 rounded-full uppercase tracking-wider" style={{ background: "rgba(6,214,160,.2)", color: "#00A676" }}>Serving</span>
                 </div>
@@ -338,7 +353,7 @@ export default function Staff() {
                 <div className="absolute top-0 right-0 w-32 h-32 bg-white opacity-5 blur-[50px] rounded-full" />
                 <div className="text-[0.75rem] uppercase tracking-widest font-bold mb-2" style={{ color: "rgba(255,255,255,.6)" }}>Now serving</div>
                 <div className="font-display text-[5rem] font-black leading-none tracking-tight mb-2">{serving}</div>
-                <div className="text-[0.9rem] font-medium" style={{ color: "rgba(255,255,255,.7)" }}>{bizName} &middot; {svcName}</div>
+                <div className="text-[0.9rem] font-medium" style={{ color: "rgba(255,255,255,.7)" }}>{bizName} &middot; {svcId === "ALL" ? "All Services" : svcName}</div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 mb-4">
