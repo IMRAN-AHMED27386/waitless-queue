@@ -407,7 +407,6 @@ export default function Admin() {
                         <div className="text-[0.85rem] text-ink-3 font-medium">Prefix <span className="font-bold text-ink-2 px-1.5 py-0.5 rounded bg-surface border border-border/50">{s.prefix}</span> &middot; ~{s.avgMins} min</div>
                       </div>
                       <div className="flex items-center gap-3">
-                        <Link href={`/staff?svc=${s.id}`} className="text-[0.8rem] font-bold px-4 py-2.5 rounded-[10px] bg-blue-50 text-blue-600 hover:bg-blue-100 transition shadow-sm">View Queue &rsaquo;</Link>
                         <button onClick={() => openEditSvc(s)} className="text-[0.8rem] font-bold px-4 py-2.5 rounded-[10px] border border-border bg-white text-ink-2 hover:bg-surface-2 transition shadow-sm">Edit</button>
                         <button onClick={async () => {
                           if (confirm(`Remove ${s.name}?`)) {

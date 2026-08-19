@@ -8,6 +8,7 @@ import { Zap, Shield } from "lucide-react";
 import { signUp } from "@/lib/auth";
 import { onboardBusiness, listenCategories, type Category } from "@/lib/db";
 import { DEFAULT_COUNTRIES } from "@/lib/countries";
+import { validateName, sanitizeName } from "@/lib/validation";
 
 /* ── Inline styles matching the home-page & login hero design language ── */
 
@@ -75,8 +76,10 @@ export default function Signup() {
     // Validate
     const errs: typeof fieldErrs = {};
     if (!businessName.trim()) errs.businessName = "Business name is required.";
+    else if (businessName.trim().length < 2) errs.businessName = "Business name must be at least 2 characters.";
     if (!location.trim()) errs.location = "City / Location is required.";
-    if (!ownerName.trim()) errs.ownerName = "Your name is required.";
+    const nameError = validateName(ownerName);
+    if (nameError) errs.ownerName = nameError;
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = "Please enter a valid email address.";
     if (pw.length < 6) errs.pw = "Password must be at least 6 characters.";
     
@@ -254,7 +257,7 @@ export default function Signup() {
                 <span className="block text-[0.81rem] font-semibold text-ink-2 mb-1.5">Your Name</span>
                 <input
                   value={ownerName}
-                  onChange={(e) => { setOwnerName(e.target.value); setFieldErrs(prev => ({...prev, ownerName: undefined})); }}
+                  onChange={(e) => { setOwnerName(sanitizeName(e.target.value)); setFieldErrs(prev => ({...prev, ownerName: undefined})); }}
                   placeholder="IMRAN AHMED"
                   className={`w-full px-[14px] py-3 rounded-xl border bg-white text-[0.92rem] text-ink outline-none transition ${
                     fieldErrs.ownerName 

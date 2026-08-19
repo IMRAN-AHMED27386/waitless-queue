@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { listenQueue, listenService, listenBusiness, listenAllServices, advanceQueue, issueToken, transferToken, setDelay, parkToken, recallToken, listenParked, listenRooms, type Tok, type Svc, type ParkedTok, type Room } from "@/lib/db";
 import { useAuthGuard, signOutUser } from "@/lib/auth";
 import Modal, { Field, inputCls } from "@/components/Modal";
+import { sanitizeName } from "@/lib/validation";
 
 const filters = ["All", "Waiting", "Priority"];
 const selCls = "px-4 py-2.5 rounded-[12px] border border-border bg-white text-[0.9rem] font-bold outline-none focus:border-acc shadow-sm max-w-[44vw] truncate";
@@ -375,7 +376,7 @@ export default function Staff() {
 
               <div className="bg-white border border-border rounded-[20px] p-5 shadow-sm mb-4">
                 <div className="font-display font-bold text-[1.1rem] text-ink mb-4">Add Priority Token</div>
-                <input value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Name or reason…" className={`${inputStyle} mb-3`} />
+                <input value={pName} onChange={(e) => setPName(sanitizeName(e.target.value))} placeholder="Name or reason…" className={`${inputStyle} mb-3`} />
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                   <select value={pPriority} onChange={(e) => setPPriority(e.target.value)} className="px-3.5 py-2.5 rounded-[12px] border border-border bg-white text-[0.9rem] font-bold outline-none focus:border-acc shadow-sm">
                     <option value="emergency">Emergency</option>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listenBusinesses, listenServices, type Biz, type Svc } from "@/lib/db";
+import { listenBusinesses, listenBusiness, listenServices, type Biz, type Svc } from "@/lib/db";
 import { useAuthGuard } from "@/lib/auth";
 import AdminSidebar from "@/components/AdminSidebar";
 
@@ -35,7 +35,13 @@ export default function Board() {
     return () => clearInterval(id);
   }, []);
 
-  useEffect(() => listenBusinesses(setBusinesses), []);
+  /* Super admins see all businesses; regular admins see only their own */
+  useEffect(() => {
+    if (isSuper) return listenBusinesses(setBusinesses);
+    if (user?.businessId) {
+      return listenBusiness(user.businessId, (b) => setBusinesses(b ? [b] : []));
+    }
+  }, [isSuper, user?.businessId]);
   useEffect(() => listenServices(bizId, setServices), [bizId]);
 
   const biz = businesses.find((b) => b.id === bizId);
@@ -82,9 +88,12 @@ export default function Board() {
               <p className="text-[0.95rem] font-medium text-ink-3">Project this to a TV in your waiting room.</p>
             </div>
             <div className="flex items-center gap-3 flex-wrap">
+              {/* Only super admins see the business switcher */}
+              {isSuper && (
               <select value={bizId} onChange={(e) => setBizId(e.target.value)} className="text-[0.85rem] font-bold px-4 py-3 rounded-[14px] border border-border bg-white text-ink outline-none hover:border-ink-3 transition shadow-sm cursor-pointer">
                 {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
+              )}
               <button onClick={() => setVoice((v) => !v)} className="text-[0.85rem] font-bold px-4 py-3 rounded-[14px] border border-border bg-white text-ink-2 hover:bg-surface-2 transition shadow-sm">
                 {voice ? "🔊 Voice on" : "🔇 Voice off"}
               </button>

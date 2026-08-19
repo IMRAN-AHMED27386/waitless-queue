@@ -76,9 +76,39 @@ async function waSend(biz, tok, text) {
 
 // Customer takes a token. Server controls the number atomically, enforces the
 // business's plan (suspension, free-plan monthly cap) and counts monthly usage.
+// Also prevents the same phone from taking duplicate tokens for the same service.
 exports.issueToken = onCall(opts, async (req) => {
   const { businessId, serviceId, name, phone, priority } = req.data || {};
   if (!businessId || !serviceId) throw new HttpsError("invalid-argument", "Missing business/service.");
+
+  // ── Server-side field validation ──
+  const trimName = (name || "").trim();
+  const trimPhone = (phone || "").trim();
+  if (trimName && !/^[A-Za-z\u00C0-\u024F\u0400-\u04FF\s'\-\.]+$/.test(trimName))
+    throw new HttpsError("invalid-argument", "Name can only contain letters, spaces, hyphens, and apostrophes.");
+  if (trimName && (trimName.length < 2 || trimName.length > 80))
+    throw new HttpsError("invalid-argument", "Name must be between 2 and 80 characters.");
+  if (trimPhone) {
+    const digits = trimPhone.replace(/[^\d]/g, "");
+    if (digits.length < 7 || digits.length > 15)
+      throw new HttpsError("invalid-argument", "Phone number must be between 7 and 15 digits.");
+  }
+
+  // ── Duplicate check: same phone + same service + still active → block ──
+  if (phone && phone.trim()) {
+    const dupSnap = await db.collection("tokens")
+      .where("businessId", "==", businessId)
+      .where("serviceId", "==", serviceId)
+      .where("phone", "==", phone.trim())
+      .where("status", "in", ["waiting", "parked"])
+      .limit(1).get();
+    if (!dupSnap.empty) {
+      const existing = dupSnap.docs[0].data();
+      throw new HttpsError("already-exists",
+        `You already have an active token (${existing.number}) for this service. Please wait for your turn or cancel your existing token first.`);
+    }
+  }
+
   const bizRef = db.doc(`businesses/${businessId}`);
   const serviceRef = db.doc(`businesses/${businessId}/services/${serviceId}`);
   const tokenRef = db.collection("tokens").doc();

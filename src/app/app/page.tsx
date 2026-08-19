@@ -10,6 +10,7 @@ import {
 } from "@/lib/db";
 import { setupPush, showLocalNotification } from "@/lib/messaging";
 import { countryByCode } from "@/lib/countries";
+import { validateName, sanitizeName, validatePhone, sanitizePhone, phonePlaceholder } from "@/lib/validation";
 const WA_NUMBER = process.env.NEXT_PUBLIC_WA_NUMBER ?? "";
 
 type Step = "discover" | "service" | "details" | "token" | "feedback";
@@ -45,7 +46,7 @@ export default function CustomerApp() {
   const [query, setQuery] = useState("");
   const [bizId, setBizId] = useState<string | null>(null);
   const [svcId, setSvcId] = useState<string | null>(null);
-  const [name, setName] = useState("Alex Carter");
+  const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [priority, setPriority] = useState("Regular");
   const [issued, setIssued] = useState<Issued | null>(null);
@@ -130,12 +131,15 @@ export default function CustomerApp() {
       return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? "";
+      const msg = (e as { message?: string }).message ?? "";
       setIssueError(
-        code.includes("resource-exhausted")
-          ? "This business has reached its monthly token limit — please ask for help at the counter."
-          : code.includes("failed-precondition")
-            ? "This business isn't taking online tokens right now — please ask at the counter."
-            : "Couldn't get your token. Please check your connection and try again."
+        code.includes("already-exists")
+          ? msg || "You already have an active token for this service. Cancel it first or wait for your turn."
+          : code.includes("resource-exhausted")
+            ? "This business has reached its monthly token limit — please ask for help at the counter."
+            : code.includes("failed-precondition")
+              ? "This business isn't taking online tokens right now — please ask at the counter."
+              : "Couldn't get your token. Please check your connection and try again."
       );
       return false;
     }
@@ -374,18 +378,50 @@ function Details({ biz, svc, name, setName, phone, setPhone, priority, setPriori
   biz: MergedBiz; svc: Svc; name: string; setName: (v: string) => void; phone: string; setPhone: (v: string) => void; priority: string; setPriority: (v: string) => void; onSubmit: () => Promise<boolean>; errorMsg?: string;
 }) {
   const [busy, setBusy] = useState(false);
-  const valid = name.trim() && phone.trim();
+  const [nameErr, setNameErr] = useState<string | null>(null);
+  const [phoneErr, setPhoneErr] = useState<string | null>(null);
+
+  const countryCode = biz.country || "US";
+
+  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const sanitized = sanitizeName(e.target.value);
+    setName(sanitized);
+    if (nameErr) setNameErr(null);
+  };
+
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const sanitized = sanitizePhone(e.target.value);
+    setPhone(sanitized);
+    if (phoneErr) setPhoneErr(null);
+  };
+
+  const handleSubmit = async () => {
+    const nErr = validateName(name);
+    const pErr = validatePhone(phone, countryCode);
+    setNameErr(nErr);
+    setPhoneErr(pErr);
+    if (nErr || pErr) return;
+    setBusy(true);
+    const ok = await onSubmit();
+    if (!ok) setBusy(false);
+  };
+
+  const valid = name.trim() && phone.trim() && !nameErr && !phoneErr;
+  const placeholder = phonePlaceholder(countryCode);
+
   return (
     <div>
       <SectionTitle t="Your details" s={`${svc.icon} ${svc.name} · ${biz.name}`} />
       <div className="bg-white border border-border rounded-2xl p-5 flex flex-col gap-4 shadow-[0_8px_20px_rgba(16,24,40,0.04)] mb-2">
         <label className="block">
           <span className="block text-[0.81rem] font-semibold text-ink-2 mb-1.5">Full name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" className={inputStyle} />
+          <input value={name} onChange={handleNameChange} placeholder="Your name" className={`${inputStyle} ${nameErr ? "!border-red-400 !bg-red-50/30" : ""}`} />
+          {nameErr && <span className="block text-[0.75rem] text-red-500 font-medium mt-1">{nameErr}</span>}
         </label>
         <label className="block">
           <span className="block text-[0.81rem] font-semibold text-ink-2 mb-1.5">Phone number</span>
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone (with country code)" inputMode="tel" className={inputStyle} />
+          <input value={phone} onChange={handlePhoneChange} placeholder={placeholder} inputMode="tel" className={`${inputStyle} ${phoneErr ? "!border-red-400 !bg-red-50/30" : ""}`} />
+          {phoneErr && <span className="block text-[0.75rem] text-red-500 font-medium mt-1">{phoneErr}</span>}
         </label>
         <label className="block">
           <span className="block text-[0.81rem] font-semibold text-ink-2 mb-1.5">Priority</span>
@@ -399,7 +435,7 @@ function Details({ biz, svc, name, setName, phone, setPhone, priority, setPriori
           {errorMsg}
         </div>
       )}
-      <button onClick={async () => { setBusy(true); const ok = await onSubmit(); if (!ok) setBusy(false); }} disabled={!valid || busy} 
+      <button onClick={handleSubmit} disabled={!valid || busy} 
         className="w-full mt-4 py-[14px] rounded-xl text-[0.92rem] font-bold text-white transition-all disabled:opacity-50 cursor-pointer hover:-translate-y-px"
         style={{ background: "#315cff", boxShadow: "0 14px 30px rgba(49,92,255,.28)" }}>
         {busy ? "Getting your token…" : "Get my token ✦"}
@@ -415,6 +451,16 @@ function TokenView({ biz, issued, onCancel, onDone }: {
   const [tok, setTok] = useState<Tok | null>(null);
   const alertStageRef = useRef(0);
   const prevServingRef = useRef<number | null>(null);
+  const [perm, setPerm] = useState<string>("default");
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPerm(Notification.permission);
+    } else {
+      setPerm("unsupported");
+    }
+  }, []);
+
   useEffect(() => listenToken(issued.id, setTok), [issued.id]);
   useEffect(() => { setupPush(issued.id); }, [issued.id]);
 
@@ -488,6 +534,42 @@ function TokenView({ biz, issued, onCancel, onDone }: {
             <span className="grid place-items-center w-6 h-6 rounded-full text-[12px] font-bold text-white bg-acc shrink-0">{journey.length + 1}</span>
             <span className="text-[0.85rem] font-bold flex-1 truncate text-acc">{svc.name} — current</span>
             <span className="num text-[0.8rem] font-bold text-acc">{number}</span>
+          </div>
+        </div>
+      )}
+
+      {!yourTurn && !cancelled && !expired && perm === "default" && (
+        <div className="flex flex-col gap-2 p-4 rounded-[16px] border border-[#315cff]/20 bg-[#315cff]/5 mb-4">
+          <div className="flex items-start gap-3">
+            <span className="text-xl mt-0.5">🔔</span>
+            <div>
+              <div className="text-[0.85rem] font-bold text-ink">Enable notifications</div>
+              <div className="text-[0.75rem] text-ink-3 font-medium mt-0.5 leading-relaxed">
+                We'll alert you when it's your turn so you don't have to keep your screen on.
+              </div>
+            </div>
+          </div>
+          <button 
+            onClick={async () => {
+              await setupPush(issued.id);
+              if (typeof window !== "undefined" && "Notification" in window) {
+                setPerm(Notification.permission);
+              }
+            }} 
+            className="mt-2 py-2.5 px-4 rounded-xl text-[0.85rem] font-bold text-white transition-all hover:opacity-90 shadow-sm"
+            style={{ background: "#315cff" }}
+          >
+            Turn on alerts
+          </button>
+        </div>
+      )}
+      
+      {!yourTurn && !cancelled && !expired && perm === "denied" && (
+        <div className="flex items-start gap-3 px-4 py-3 rounded-xl mb-4" style={{ background: "rgba(239,35,60,.08)", border: "1px solid var(--dng)" }}>
+          <span className="text-xl">⚠️</span>
+          <div className="flex-1">
+            <div className="text-[0.85rem] font-bold" style={{ color: "var(--dng)" }}>Notifications blocked</div>
+            <div className="text-[0.75rem] mt-0.5 text-ink-3 font-medium">Please enable them in your browser settings to be alerted when it's your turn.</div>
           </div>
         </div>
       )}
