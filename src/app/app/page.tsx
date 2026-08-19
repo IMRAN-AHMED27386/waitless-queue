@@ -449,6 +449,7 @@ function TokenView({ biz, issued, onCancel, onDone }: {
   biz: MergedBiz; issued: Issued; onCancel: () => void; onDone: () => void;
 }) {
   const [tok, setTok] = useState<Tok | null>(null);
+  const [ringing, setRinging] = useState(false);
   const alertStageRef = useRef(0);
   const prevServingRef = useRef<number | null>(null);
   const [perm, setPerm] = useState<string>("default");
@@ -487,12 +488,22 @@ function TokenView({ biz, issued, onCancel, onDone }: {
     else if (away <= headsUp) stage = 1;
     if (stage <= alertStageRef.current) return;
     alertStageRef.current = stage;
+    
+    // Trigger Haptic Feedback & Animation
+    if (typeof navigator !== "undefined" && navigator.vibrate) {
+      navigator.vibrate([200, 100, 200, 100, 400]); // Pulsing vibration
+    }
+    setRinging(true);
+    const ringTimeout = setTimeout(() => setRinging(false), 5000);
+
     if (stage === 3) showLocalNotification("It's your turn! 🎉", `${number} — please proceed to the counter.`);
     else if (stage === 2) showLocalNotification(
       spedUp ? "Queue moving fast — come now ⚡" : "You're almost up ⏰",
       spedUp ? `${number} — the queue sped up, you're ${away} away. Please come now.` : `${number} — you're ${away} away. Please head to the counter.`,
     );
     else showLocalNotification("Get ready 🔔", `${number} — ${away} people ahead. Time to start heading over.`);
+
+    return () => clearTimeout(ringTimeout);
   }, [serving, numeric, number, headsUp, comeNow]);
 
   if (!svc) return <div className="text-center text-sm text-ink-3 py-10">Loading your queue…</div>;
@@ -604,7 +615,12 @@ function TokenView({ biz, issued, onCancel, onDone }: {
 
       {/* Live Ticket */}
       <div className="relative overflow-hidden rounded-[24px] p-6 text-white shadow-[0_20px_40px_rgba(13,27,62,0.4)]" style={{ background: "linear-gradient(135deg, #0D1B3E 0%, #1A2F70 100%)" }}>
-        <div className="text-[0.8rem] font-medium" style={{ color: "rgba(255,255,255,0.7)" }}>{svc.name} &middot; {biz.name}</div>
+        <div className="flex items-start justify-between">
+          <div className="text-[0.8rem] font-medium" style={{ color: "rgba(255,255,255,0.7)" }}>{svc.name} &middot; {biz.name}</div>
+          <div className={`text-2xl transition-all duration-300 ${ringing ? "animate-ring text-[#06D6A0] scale-125" : "text-white/20"} drop-shadow-md`}>
+            🔔
+          </div>
+        </div>
         <div className="font-display font-black text-[4.5rem] leading-[1.1] tracking-tight mt-1 mb-1">{number}</div>
         {tok?.room && (
           <div className="inline-block mb-2 px-3 py-1.5 rounded-lg text-[0.85rem] font-bold" style={{ background: "rgba(255,255,255,0.15)", color: "#fff" }}>

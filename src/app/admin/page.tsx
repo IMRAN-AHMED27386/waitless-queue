@@ -148,6 +148,7 @@ export default function Admin() {
   }
 
   function openNewSvc() {
+    if (branches.length === 0) return flash("Please add a Branch first");
     if (planNow === "free" && services.length >= 1) { flash("Free plan includes 1 service — upgrade to Pro to add more"); return; }
     setSvcForm({ name: "", icon: "🩺", prefix: "A", avgMins: 5 }); setSvcModal({ mode: "new" });
   }
@@ -181,7 +182,10 @@ export default function Admin() {
     );
   }
 
-  function openNewRoom() { setRoomForm({ name: "" }); setRoomModal({ mode: "new" }); }
+  function openNewRoom() { 
+    if (branches.length === 0) return flash("Please add a Branch first");
+    setRoomForm({ name: "" }); setRoomModal({ mode: "new" }); 
+  }
   function openEditRoom(r: Room) { setRoomForm({ name: r.name }); setRoomModal({ mode: "edit", id: r.id }); }
   async function saveRoom(e: React.FormEvent) {
     e.preventDefault();
@@ -197,7 +201,11 @@ export default function Admin() {
     }
   }
 
-  function openNewStaff() { setStaffForm({ name: "", email: "", pass: "" }); setStaffModal({ mode: "new" }); }
+  function openNewStaff() { 
+    if (branches.length === 0) return flash("Please add a Branch first");
+    if (rooms.length === 0 && services.length === 0) return flash("Please add a Service or Doctor's Room first");
+    setStaffForm({ name: "", email: "", pass: "" }); setStaffModal({ mode: "new" }); 
+  }
   function openEditStaff(s: any) { setStaffForm({ name: s.name, email: s.email, pass: "" }); setStaffModal({ mode: "edit", id: s.id }); }
 
   async function saveStaff(e: React.FormEvent) {
@@ -221,7 +229,12 @@ export default function Admin() {
     }
   }
 
-  function openNewDoctor() { setDocForm({ name: "", email: "", pass: "" }); setDocModal({ mode: "new" }); }
+  function openNewDoctor() { 
+    if (branches.length === 0) return flash("Please add a Branch first");
+    if (rooms.length === 0 && services.length === 0) return flash("Please add a Service or Doctor's Room first");
+    if (staff.length === 0) return flash("Please add a Staff Account first");
+    setDocForm({ name: "", email: "", pass: "" }); setDocModal({ mode: "new" }); 
+  }
   function openEditDoctor(d: any) { setDocForm({ name: d.name, email: d.email, pass: "" }); setDocModal({ mode: "edit", id: d.id }); }
 
   async function saveDoctor(e: React.FormEvent) {
