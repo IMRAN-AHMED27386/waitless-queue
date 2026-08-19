@@ -44,6 +44,30 @@ export default function Board() {
   }, [isSuper, user?.businessId]);
   useEffect(() => listenServices(bizId, setServices), [bizId]);
 
+  const prevServingRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    const biz = businesses.find((b) => b.id === bizId);
+    if (!voice || biz?.featureToggles?.voice === false) {
+      // Still update the refs so we don't speak a backlog when unmuted
+      services.forEach(s => { prevServingRef.current[s.id] = s.currentServing; });
+      return;
+    }
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+
+    services.forEach(s => {
+      const prev = prevServingRef.current[s.id];
+      if (prev !== undefined && s.currentServing > prev) {
+         // A new token was called! Use a short delay so visual updates first
+         setTimeout(() => {
+           const utterance = new SpeechSynthesisUtterance(`Token ${s.prefix} ${s.currentServing}, please proceed to ${s.name}`);
+           utterance.rate = 0.9;
+           window.speechSynthesis.speak(utterance);
+         }, 500);
+      }
+      prevServingRef.current[s.id] = s.currentServing;
+    });
+  }, [services, voice, businesses, bizId]);
+
   const biz = businesses.find((b) => b.id === bizId);
   const counters = [...services].sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name));
   const upNext: string[] = [];
@@ -94,9 +118,11 @@ export default function Board() {
                 {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
               )}
-              <button onClick={() => setVoice((v) => !v)} className="text-[0.85rem] font-bold px-4 py-3 rounded-[14px] border border-border bg-white text-ink-2 hover:bg-surface-2 transition shadow-sm">
-                {voice ? "🔊 Voice on" : "🔇 Voice off"}
-              </button>
+              {biz?.featureToggles?.voice !== false && (
+                <button onClick={() => setVoice((v) => !v)} className="text-[0.85rem] font-bold px-4 py-3 rounded-[14px] border border-border bg-white text-ink-2 hover:bg-surface-2 transition shadow-sm">
+                  {voice ? "🔊 Voice on" : "🔇 Voice off"}
+                </button>
+              )}
               <button onClick={goFull} className="text-[0.85rem] font-bold px-5 py-3 rounded-[14px] text-white transition shadow-[0_8px_20px_rgba(49,92,255,0.25)] hover:-translate-y-px" style={{ background: "#315cff" }}>
                 ⛶ Fullscreen
               </button>

@@ -188,9 +188,17 @@ export default function CustomerApp() {
         </div>
 
         {step === "discover" && <Discover list={list} loaded={loaded} cat={cat} setCat={setCat} query={query} setQuery={setQuery} onPick={(b) => { setBizId(b.id); setStep("service"); }} dbCategories={dbCategories} />}
-        {step === "service" && biz && <ServicePick biz={biz} onPick={(s) => { setSvcId(s.id); setStep("details"); }} />}
+        {step === "service" && biz && (
+          biz.featureToggles?.booking === false 
+            ? <div className="text-center py-12 px-6"><div className="text-3xl mb-3">🛑</div><div className="font-bold text-ink text-lg mb-2">Online Booking Disabled</div><div className="text-ink-3 font-medium">Please visit the counter physically to get a token.</div></div>
+            : (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("src") === "qr" && biz.featureToggles?.qr === false)
+            ? <div className="text-center py-12 px-6"><div className="text-3xl mb-3">🛑</div><div className="font-bold text-ink text-lg mb-2">QR Check-in Disabled</div><div className="text-ink-3 font-medium">This QR code cannot be used to join the queue online.</div></div>
+            : <ServicePick biz={biz} onPick={(s) => { setSvcId(s.id); setStep("details"); }} />
+        )}
         {step === "details" && biz && svc && (
-          <Details biz={biz} svc={svc} name={name} setName={setName} phone={phone} setPhone={setPhone} priority={priority} setPriority={setPriority} onSubmit={generate} errorMsg={issueError} />
+          biz.featureToggles?.guest === false 
+            ? <div className="text-center py-12 px-6"><div className="text-3xl mb-3">🔒</div><div className="font-bold text-ink text-lg mb-2">Login Required</div><div className="text-ink-3 font-medium">Guest booking is disabled for this business. You must log in to join the queue.</div><Link href="/login" className="mt-4 block py-3 rounded-xl bg-acc text-white font-bold text-[0.85rem]">Log In</Link></div>
+            : <Details biz={biz} svc={svc} name={name} setName={setName} phone={phone} setPhone={setPhone} priority={priority} setPriority={setPriority} onSubmit={generate} errorMsg={issueError} />
         )}
         {step === "token" && biz && issued && (
           <TokenView biz={biz} issued={issued} onCancel={doCancel} onDone={() => setStep("feedback")} />
@@ -489,21 +497,23 @@ function TokenView({ biz, issued, onCancel, onDone }: {
     if (stage <= alertStageRef.current) return;
     alertStageRef.current = stage;
     
-    // Trigger Haptic Feedback & Animation
-    if (typeof navigator !== "undefined" && navigator.vibrate) {
-      navigator.vibrate([200, 100, 200, 100, 400]); // Pulsing vibration
+    // Trigger Haptic Feedback & Animation (if Push enabled)
+    if (biz.featureToggles?.push !== false) {
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate([200, 100, 200, 100, 400]); // Pulsing vibration
+      }
+      setRinging(true);
+      const ringTimeout = setTimeout(() => setRinging(false), 5000);
+  
+      if (stage === 3) showLocalNotification("It's your turn! 🎉", `${number} — please proceed to the counter.`);
+      else if (stage === 2) showLocalNotification(
+        spedUp ? "Queue moving fast — come now ⚡" : "You're almost up ⏰",
+        spedUp ? `${number} — the queue sped up, you're ${away} away. Please come now.` : `${number} — you're ${away} away. Please head to the counter.`,
+      );
+      else showLocalNotification("Get ready 🔔", `${number} — ${away} people ahead. Time to start heading over.`);
+  
+      return () => clearTimeout(ringTimeout);
     }
-    setRinging(true);
-    const ringTimeout = setTimeout(() => setRinging(false), 5000);
-
-    if (stage === 3) showLocalNotification("It's your turn! 🎉", `${number} — please proceed to the counter.`);
-    else if (stage === 2) showLocalNotification(
-      spedUp ? "Queue moving fast — come now ⚡" : "You're almost up ⏰",
-      spedUp ? `${number} — the queue sped up, you're ${away} away. Please come now.` : `${number} — you're ${away} away. Please head to the counter.`,
-    );
-    else showLocalNotification("Get ready 🔔", `${number} — ${away} people ahead. Time to start heading over.`);
-
-    return () => clearTimeout(ringTimeout);
   }, [serving, numeric, number, headsUp, comeNow]);
 
   if (!svc) return <div className="text-center text-sm text-ink-3 py-10">Loading your queue…</div>;
@@ -549,7 +559,7 @@ function TokenView({ biz, issued, onCancel, onDone }: {
         </div>
       )}
 
-      {!yourTurn && !cancelled && !expired && perm === "default" && (
+      {!yourTurn && !cancelled && !expired && perm === "default" && biz.featureToggles?.push !== false && (
         <div className="flex flex-col gap-2 p-4 rounded-[16px] border border-[#315cff]/20 bg-[#315cff]/5 mb-4">
           <div className="flex items-start gap-3">
             <span className="text-xl mt-0.5">🔔</span>
@@ -657,7 +667,7 @@ function TokenView({ biz, issued, onCancel, onDone }: {
         </div>
       </div>
 
-      {biz.waEnabled && WA_NUMBER && tok?.waCode && !cancelled && !expired && (
+      {biz.waEnabled && WA_NUMBER && tok?.waCode && !cancelled && !expired && biz.featureToggles?.whatsapp !== false && (
         tok?.waTo ? (
           <div className="flex items-center gap-2 px-4 py-3 rounded-xl mt-4 text-[0.85rem] font-bold" style={{ background: "rgba(37,211,102,.1)", border: "1px solid #25D366", color: "#128C4B" }}>
             ✅ WhatsApp alerts on — we&apos;ll message you as your turn nears.

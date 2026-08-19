@@ -176,12 +176,12 @@ async function _advanceQueueLogic(businessId, serviceId, servedBy, action) {
     }
   }
 
-  // 2. Find the next token
+  // 2. Find the next token (look ahead 20 to find emergency tokens without needing a new index)
   const qs = await db.collection("tokens")
     .where("businessId", "==", businessId)
     .where("serviceId", "==", serviceId)
     .where("status", "==", "waiting")
-    .orderBy("numericValue").limit(1).get();
+    .orderBy("numericValue").limit(20).get();
 
   // If nobody is waiting, just clear the current serving and commit.
   if (qs.empty) {
@@ -190,7 +190,10 @@ async function _advanceQueueLogic(businessId, serviceId, servedBy, action) {
     return { num: null };
   }
 
-  const d = qs.docs[0];
+  let d = qs.docs[0];
+  const emergencyDoc = qs.docs.find(doc => doc.data().priority === "emergency");
+  if (emergencyDoc) d = emergencyDoc;
+  
   const num = d.data().numericValue;
 
   // Honest ETA: measure the real gap since the previous "call next"

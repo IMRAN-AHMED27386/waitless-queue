@@ -61,7 +61,7 @@ export default function Admin() {
   const [modal, setModal] = useState<null | { mode: "new" } | { mode: "edit"; id: string }>(null);
   const [form, setForm] = useState({ name: "", location: "", counters: 1, status: "open" });
   const [qrUrl, setQrUrl] = useState("");
-  useEffect(() => { if (!bizId) return; QRCode.toDataURL(`https://waitlessqueue.com/app?biz=${bizId}`, { width: 220, margin: 1 }).then(setQrUrl).catch(() => {}); }, [bizId]);
+  useEffect(() => { if (!bizId) return; QRCode.toDataURL(`https://waitlessqueue.com/app?biz=${bizId}&src=qr`, { width: 220, margin: 1 }).then(setQrUrl).catch(() => {}); }, [bizId]);
   const [svcModal, setSvcModal] = useState<null | { mode: "new" } | { mode: "edit"; id: string }>(null);
   const [svcForm, setSvcForm] = useState({ name: "", icon: "🩺", prefix: "A", avgMins: 5 });
   const [headsUp, setHeadsUp] = useState(ALERT_HEADS_UP_DEFAULT);
@@ -125,9 +125,15 @@ export default function Admin() {
 
   function flash(msg: string) { setToast(msg); window.setTimeout(() => setToast(null), 2000); }
   function toggle(id: string, label: string) {
+    if (id === "sms" || id === "whatsapp") {
+      return flash(`${label}: Coming Soon / Requires Setup with Twilio or Meta.`);
+    }
     const next = !toggles[id];
     setToggles((t) => ({ ...t, [id]: next }));
     setFeatureToggle(bizId, id, next);
+    if (id === "labq" && next === true) {
+      addService(bizId, { name: "Lab Reports", icon: "🔬", prefix: "L", avgMins: 5 });
+    }
     flash(`${label} ${next ? "enabled" : "disabled"} · saved`);
   }
 
@@ -245,6 +251,9 @@ export default function Admin() {
     try {
       if (docModal?.mode === "new") {
         await createAuthAccount({ email: docForm.email, password: docForm.pass, displayName: docForm.name, role: "doctor" });
+        if (bizDoc?.featureToggles?.doctor !== false) {
+          await addService(bizId, { name: docForm.name.startsWith("Dr") ? docForm.name : `Dr. ${docForm.name}`, icon: "👨‍⚕️", prefix: "D", avgMins: 15 });
+        }
         flash("Doctor account created");
       } else if (docModal?.mode === "edit" && docModal.id) {
         await updateAuthAccount({ uid: docModal.id, email: docForm.email, password: docForm.pass || undefined, displayName: docForm.name });
@@ -302,7 +311,12 @@ export default function Admin() {
               <h1 className="font-display text-[2.2rem] font-extrabold text-ink tracking-tight leading-none mb-2">Dashboard</h1>
               <p className="text-[0.95rem] font-medium text-ink-3">Manage branches, services, and advanced features.</p>
             </div>
-            <button onClick={openNew} className="text-[0.9rem] font-bold px-6 py-3.5 rounded-[14px] text-white transition hover:-translate-y-0.5 shadow-[0_12px_24px_rgba(49,92,255,0.25)]" style={{ background: "#315cff" }}>+ New Branch</button>
+            <div className="flex items-center gap-3">
+              {bizDoc?.featureToggles?.export !== false && (
+                <button onClick={() => flash("CSV Export starting...")} className="text-[0.9rem] font-bold px-6 py-3.5 rounded-[14px] bg-white border border-border text-ink-2 transition hover:bg-surface-2 shadow-sm">Export Data (CSV)</button>
+              )}
+              <button onClick={openNew} className="text-[0.9rem] font-bold px-6 py-3.5 rounded-[14px] text-white transition hover:-translate-y-0.5 shadow-[0_12px_24px_rgba(49,92,255,0.25)]" style={{ background: "#315cff" }}>+ New Branch</button>
+            </div>
           </div>
 
           {/* PLAN BANNERS */}
@@ -336,18 +350,19 @@ export default function Admin() {
           )}
 
           {/* STATS */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
-            {stats.map((s) => (
-              <div key={s.l} className="bg-white border border-border rounded-[22px] p-6 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-24 h-24 rounded-full blur-2xl opacity-40 -translate-y-1/2 translate-x-1/2" style={{ background: s.bg }} />
-                <div className="flex items-start justify-between gap-2 mb-4 relative z-10">
-                  <span className="text-[0.75rem] font-bold uppercase tracking-widest text-ink-3">{s.l}</span>
-                  <span className="grid place-items-center w-10 h-10 rounded-[12px] text-[1.1rem] shadow-sm" style={{ background: s.bg }}>{s.icon}</span>
-                </div>
-                <div className="num text-[2.2rem] font-display font-extrabold text-ink leading-none mb-2 relative z-10">
-                  {s.v.includes('/') ? (
-                    <>
-                      {s.v.split('/')[0]}
+          {bizDoc?.featureToggles?.dash !== false && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
+              {stats.map((s) => (
+                <div key={s.l} className="bg-white border border-border rounded-[22px] p-6 shadow-sm hover:shadow-md hover:-translate-y-1 transition-all relative overflow-hidden">
+                  <div className="absolute top-0 right-0 w-24 h-24 rounded-full blur-2xl opacity-40 -translate-y-1/2 translate-x-1/2" style={{ background: s.bg }} />
+                  <div className="flex items-start justify-between gap-2 mb-4 relative z-10">
+                    <span className="text-[0.75rem] font-bold uppercase tracking-widest text-ink-3">{s.l}</span>
+                    <span className="grid place-items-center w-10 h-10 rounded-[12px] text-[1.1rem] shadow-sm" style={{ background: s.bg }}>{s.icon}</span>
+                  </div>
+                  <div className="num text-[2.2rem] font-display font-extrabold text-ink leading-none mb-2 relative z-10">
+                    {s.v.includes('/') ? (
+                      <>
+                        {s.v.split('/')[0]}
                       <span className="text-ink-3/50 text-2xl font-semibold">/</span>
                       {s.v.split('/')[1]}
                     </>
@@ -357,6 +372,7 @@ export default function Admin() {
               </div>
             ))}
           </div>
+          )}
 
           <div className="grid lg:grid-cols-[1fr_360px] gap-8">
             

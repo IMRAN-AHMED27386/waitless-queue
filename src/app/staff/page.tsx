@@ -64,7 +64,8 @@ export default function Staff() {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [pName, setPName] = useState("");
-  const [pPriority, setPPriority] = useState("vip");
+  const [pPriority, setPPriority] = useState("emergency");
+  const [bizDoc, setBizDoc] = useState<any>(null);
   const [showTransfer, setShowTransfer] = useState(false);
   const [transferRoom, setTransferRoom] = useState("");
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -74,7 +75,10 @@ export default function Staff() {
 
   useEffect(() => {
     if (!bizId) return;
-    const u1 = listenBusiness(bizId, (b) => setBizName(b?.name ?? "—"));
+    const u1 = listenBusiness(bizId, (b) => {
+      setBizName(b?.name ?? "—");
+      setBizDoc(b);
+    });
     const u2 = listenAllServices(setAllServices);
     const u3 = listenRooms(bizId, setRooms);
     return () => { u1(); u2(); u3(); };
@@ -374,18 +378,20 @@ export default function Staff() {
                 <span className="text-lg">⏳</span> {(svc?.delayMins ?? 0) > 0 ? `Delayed +${svc?.delayMins} min — tap to update` : "Announce a delay"}
               </button>
 
-              <div className="bg-white border border-border rounded-[20px] p-5 shadow-sm mb-4">
-                <div className="font-display font-bold text-[1.1rem] text-ink mb-4">Add Priority Token</div>
-                <input value={pName} onChange={(e) => setPName(sanitizeName(e.target.value))} placeholder="Name or reason…" className={`${inputStyle} mb-3`} />
-                <div className="grid grid-cols-[1fr_auto] gap-2">
-                  <select value={pPriority} onChange={(e) => setPPriority(e.target.value)} className="px-3.5 py-2.5 rounded-[12px] border border-border bg-white text-[0.9rem] font-bold outline-none focus:border-acc shadow-sm">
-                    <option value="emergency">Emergency</option>
-                    <option value="vip">VIP</option>
-                    <option value="senior">Senior</option>
-                  </select>
-                  <button onClick={addPriority} disabled={!pName.trim() || busy} className="px-6 py-2.5 rounded-[12px] font-bold text-white bg-acc hover:bg-acc/90 disabled:opacity-50 transition shadow-sm">Add</button>
+              {bizDoc?.featureToggles?.emergency !== false && (
+                <div className="bg-white border border-border rounded-[20px] p-5 shadow-sm mb-4">
+                  <div className="font-display font-bold text-[1.1rem] text-ink mb-4">Add Priority Token</div>
+                  <input value={pName} onChange={(e) => setPName(sanitizeName(e.target.value))} placeholder="Name or reason…" className={`${inputStyle} mb-3`} />
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
+                    <select value={pPriority} onChange={(e) => setPPriority(e.target.value)} className="px-3.5 py-2.5 rounded-[12px] border border-border bg-white text-[0.9rem] font-bold outline-none focus:border-acc shadow-sm">
+                      <option value="emergency">Emergency</option>
+                      <option value="vip">VIP</option>
+                      <option value="senior">Senior</option>
+                    </select>
+                    <button onClick={addPriority} disabled={!pName.trim() || busy} className="px-6 py-2.5 rounded-[12px] font-bold text-white bg-acc hover:bg-acc/90 disabled:opacity-50 transition shadow-sm">Add</button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="bg-white border border-border rounded-[20px] p-5 shadow-sm">
                 <div className="text-ink font-bold font-display text-[1.1rem] mb-5">Today's Performance</div>

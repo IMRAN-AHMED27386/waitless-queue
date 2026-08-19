@@ -14,6 +14,7 @@ export type Biz = {
   trialEndsAt?: { toDate: () => Date } | null;
   monthlyTokens?: number; tokensMonthKey?: string;
   waEnabled?: boolean; waPaidCount?: number; waPaidMonthKey?: string;
+  featureToggles?: Record<string, boolean>;
 };
 
 export const FREE_MONTHLY_TOKENS = 1000;
