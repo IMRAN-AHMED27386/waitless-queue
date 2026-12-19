@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listenBusinesses, addBusiness, updateBusiness, removeBusiness, listenCategories, addCategory, removeCategory, updateCategory, listenAllAdmins, type Category, type StaffUser } from "@/lib/db";
+import { listenBusinesses, addBusiness, updateBusiness, removeBusiness, listenCategories, addCategory, removeCategory, updateCategory, listenAllAdmins, createAuthAccount, updateAuthAccount, deleteAuthAccount, type Category, type StaffUser } from "@/lib/db";
 import { useAuthGuard, signOutUser } from "@/lib/auth";
 import Modal, { Field, inputCls } from "@/components/Modal";
 import { DEFAULT_COUNTRIES, countryByCode } from "@/lib/countries";
@@ -74,12 +74,77 @@ export default function Super() {
   const [cats, setCats] = useState<Category[]>([]);
   const [catModal, setCatModal] = useState<null | { mode: "new" } | { mode: "edit"; original: string }>(null);
   const [catForm, setCatForm] = useState({ name: "", icon: "🏢" });
+  const [adminModal, setAdminModal] = useState<null | { mode: "new"; businessId: string; bizName: string } | { mode: "edit"; admin: StaffUser; bizName: string }>(null);
+  const [adminForm, setAdminForm] = useState({ name: "", email: "", password: "" });
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminErr, setAdminErr] = useState("");
 
   useEffect(() => listenBusinesses((b) => { setRows(b as Row[]); setLoaded(true); }), []);
   useEffect(() => listenCategories(setCats), []);
   const [admins, setAdmins] = useState<StaffUser[]>([]);
   useEffect(() => listenAllAdmins(setAdmins), []);
   const adminByBiz = useMemo(() => { const m: Record<string, StaffUser> = {}; admins.forEach(a => { if (a.businessId) m[a.businessId] = a; }); return m; }, [admins]);
+  const adminsByBiz = useMemo(() => {
+    const m: Record<string, StaffUser[]> = {};
+    admins.forEach((a) => {
+      if (!a.businessId) return;
+      if (!m[a.businessId]) m[a.businessId] = [];
+      m[a.businessId].push(a);
+    });
+    return m;
+  }, [admins]);
+
+  function openNewAdmin(row: Row) {
+    setAdminErr("");
+    setAdminForm({ name: "", email: "", password: "" });
+    setAdminModal({ mode: "new", businessId: row.id, bizName: row.name });
+  }
+  function openEditAdmin(admin: StaffUser, bizName: string) {
+    setAdminErr("");
+    setAdminForm({ name: admin.name || "", email: admin.email || "", password: "" });
+    setAdminModal({ mode: "edit", admin, bizName });
+  }
+  async function saveAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adminModal || adminBusy) return;
+    setAdminErr("");
+    const name = adminForm.name.trim();
+    const email = adminForm.email.trim();
+    const password = adminForm.password.trim();
+    if (!name || !email) { setAdminErr("Name and email are required."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setAdminErr("Please enter a valid email address."); return; }
+    if (adminModal.mode === "new" && password.length < 6) { setAdminErr("Password must be at least 6 characters."); return; }
+    if (adminModal.mode === "edit" && password && password.length < 6) { setAdminErr("New password must be at least 6 characters."); return; }
+
+    setAdminBusy(true);
+    try {
+      if (adminModal.mode === "new") {
+        await createAuthAccount({ email, password, displayName: name, role: "admin", businessId: adminModal.businessId });
+        flash(`Admin login created for ${adminModal.bizName}`);
+      } else {
+        await updateAuthAccount({ uid: adminModal.admin.id, email, displayName: name, password: password || undefined });
+        flash("Admin account updated");
+      }
+      setAdminModal(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to save admin account.";
+      setAdminErr(msg);
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+  async function removeAdmin(admin: StaffUser) {
+    if (!confirm(`Delete admin account "${admin.email}"? They will immediately lose login access.`)) return;
+    setAdminBusy(true);
+    try {
+      await deleteAuthAccount(admin.id);
+      flash("Admin account deleted");
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Failed to delete admin account.");
+    } finally {
+      setAdminBusy(false);
+    }
+  }
 
   function flash(m: string) { setToast(m); window.setTimeout(() => setToast(null), 2000); }
   function openNew() { setForm({ name: "", category: cats[0]?.name ?? "", country: "IN", location: "", plan: "free", status: "active", billingCycle: "monthly", monthlyTokens: 0 }); setModal({ mode: "new" }); }
@@ -318,13 +383,53 @@ export default function Super() {
       {/* MODALS */}
       {modal && (
         <Modal title={modal.mode === "new" ? "Onboard business" : `Manage · ${modal.row.name}`} onClose={() => setModal(null)}>
-          {modal.mode === "manage" && adminByBiz[modal.row.id] && (
-            <div className="flex items-center gap-3 bg-surface-2/60 border border-border rounded-[14px] px-4 py-3 mb-4">
-              <div className="w-9 h-9 rounded-full bg-[rgba(114,9,183,.1)] grid place-items-center text-[1rem]">👤</div>
-              <div className="flex-1 min-w-0">
-                <div className="text-[0.9rem] font-bold text-ink truncate">{adminByBiz[modal.row.id].name}</div>
-                <div className="text-[0.8rem] font-medium text-ink-3 truncate">{adminByBiz[modal.row.id].email}</div>
+          {modal.mode === "manage" && (
+            <div className="mb-4 rounded-[18px] border border-border bg-surface-2/60 p-4">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <span className="text-[0.75rem] font-bold uppercase tracking-widest text-ink-3">Admin Logins</span>
+                <button
+                  type="button"
+                  onClick={() => openNewAdmin(modal.row)}
+                  disabled={adminBusy}
+                  className="text-[0.75rem] font-bold px-3 py-1.5 rounded-[10px] text-white transition hover:opacity-90 disabled:opacity-50"
+                  style={{ background: "#7209b7" }}
+                >
+                  + Add Admin
+                </button>
               </div>
+              {(adminsByBiz[modal.row.id] ?? []).length === 0 ? (
+                <div className="text-[0.82rem] text-ink-3 font-medium">No admin login yet. Add one so this business can sign in and manage services.</div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {(adminsByBiz[modal.row.id] ?? []).map((adm) => (
+                    <div key={adm.id} className="flex items-center gap-2.5 bg-white border border-border rounded-[12px] px-3 py-2.5">
+                      <div className="w-8 h-8 rounded-full bg-[rgba(114,9,183,.1)] grid place-items-center text-[0.9rem] shrink-0">👤</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[0.85rem] font-bold text-ink truncate">{adm.name}</div>
+                        <div className="text-[0.75rem] font-medium text-ink-3 truncate">{adm.email}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditAdmin(adm, modal.row.name)}
+                          disabled={adminBusy}
+                          className="text-[0.72rem] font-bold px-2.5 py-1.5 rounded-[8px] border border-border bg-white text-ink-2 hover:bg-surface-2 transition disabled:opacity-50"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeAdmin(adm)}
+                          disabled={adminBusy}
+                          className="text-[0.72rem] font-bold px-2.5 py-1.5 rounded-[8px] border border-danger/30 bg-white text-danger hover:bg-danger/10 transition disabled:opacity-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <Field label="Business name"><input className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Acme Clinic" /></Field>
@@ -421,6 +526,70 @@ export default function Super() {
         </Modal>
       )}
       {toast && <div className="fixed left-1/2 -translate-x-1/2 bottom-8 px-6 py-3.5 rounded-[14px] text-white text-[0.9rem] font-bold z-50 shadow-[0_12px_32px_rgba(10,17,40,0.4)] transition-all animate-in slide-in-from-bottom-4" style={{ background: "#1c0a30" }}>{toast}</div>}
+
+      {/* ADMIN ACCOUNT MODAL */}
+      {adminModal && (
+        <Modal
+          title={adminModal.mode === "new" ? `Add Admin · ${adminModal.bizName}` : `Edit Admin · ${adminModal.bizName}`}
+          onClose={() => { if (!adminBusy) setAdminModal(null); }}
+        >
+          <form onSubmit={saveAdmin} className="flex flex-col gap-1">
+            <Field label="Admin Name">
+              <input
+                className={inputCls}
+                value={adminForm.name}
+                onChange={(e) => setAdminForm({ ...adminForm, name: e.target.value })}
+                placeholder="e.g. Ali Rasheed"
+                required
+                autoFocus
+              />
+            </Field>
+            <Field label="Email Address">
+              <input
+                type="email"
+                className={inputCls}
+                value={adminForm.email}
+                onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
+                placeholder="admin@business.com"
+                required
+              />
+            </Field>
+            <Field label={adminModal.mode === "new" ? "Password" : "New Password (optional)"}>
+              <input
+                type="password"
+                className={inputCls}
+                value={adminForm.password}
+                onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
+                placeholder={adminModal.mode === "new" ? "Min 6 characters" : "Leave blank to keep current"}
+                minLength={adminModal.mode === "new" ? 6 : undefined}
+              />
+            </Field>
+            {adminErr && (
+              <div className="text-[0.82rem] font-semibold px-3 py-2 rounded-lg mb-2" style={{ background: "rgba(239,35,60,.08)", color: "var(--dng)" }}>
+                {adminErr}
+              </div>
+            )}
+            <div className="flex gap-3 mt-4">
+              <button
+                type="button"
+                onClick={() => setAdminModal(null)}
+                disabled={adminBusy}
+                className="flex-1 py-3 rounded-[12px] font-bold border border-border bg-white text-ink-2 hover:bg-surface-2 transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={adminBusy}
+                className="flex-1 py-3 rounded-[12px] font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+                style={{ background: "#7209b7" }}
+              >
+                {adminBusy ? "Saving…" : adminModal.mode === "new" ? "Create Admin" : "Save Changes"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {/* CATEGORY MODAL */}
       {catModal && (

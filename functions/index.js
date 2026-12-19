@@ -542,67 +542,158 @@ exports.registerPush = onCall(opts, async (req) => {
   return { ok: true };
 });
 
-// Admin updates a staff/doctor auth account (password/email)
+// Admin (same business) or Super Admin updates a staff/doctor/admin auth account
 exports.updateAuthAccount = onCall(opts, async (req) => {
   if (!req.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
   const { uid, email, password, displayName } = req.data || {};
   if (!uid) throw new HttpsError("invalid-argument", "Missing uid.");
-  
-  // Verify caller is admin of the same business
+
   const callerSnap = await db.doc(`users/${req.auth.uid}`).get();
-  if (!callerSnap.exists || callerSnap.data().role !== "admin") {
-    throw new HttpsError("permission-denied", "Only admins can edit accounts.");
+  const callerRole = callerSnap.exists ? callerSnap.data().role : null;
+  if (callerRole !== "admin" && callerRole !== "super") {
+    throw new HttpsError("permission-denied", "Only admins or super admins can edit accounts.");
   }
-  const callerBizId = callerSnap.data().businessId;
-  const targetSnap = await db.doc(`users/${uid}`).get();
-  if (!targetSnap.exists || targetSnap.data().businessId !== callerBizId) {
-    throw new HttpsError("permission-denied", "Target user not found or not in your business.");
+
+  const targetRef = db.doc(`users/${uid}`);
+  const targetSnap = await targetRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError("not-found", "Target user not found.");
   }
-  
-  const updates = {};
-  if (email && email.trim() !== "") updates.email = email.trim();
-  if (password && password.trim() !== "") updates.password = password.trim();
-  if (displayName && displayName.trim() !== "") updates.displayName = displayName.trim();
-  
-  if (Object.keys(updates).length > 0) {
-    await admin.auth().updateUser(uid, updates);
+  if (callerRole === "admin" && targetSnap.data().businessId !== callerSnap.data().businessId) {
+    throw new HttpsError("permission-denied", "Target user not in your business.");
   }
-  
-  return { ok: true };
+  if (callerRole === "admin" && targetSnap.data().role === "super") {
+    throw new HttpsError("permission-denied", "Cannot modify a super admin account.");
+  }
+
+  const authUpdates = {};
+  const docUpdates = {};
+  if (email && email.trim() !== "") {
+    authUpdates.email = email.trim();
+    docUpdates.email = email.trim();
+  }
+  if (password && password.trim() !== "") {
+    if (password.trim().length < 6) {
+      throw new HttpsError("invalid-argument", "Password must be at least 6 characters.");
+    }
+    authUpdates.password = password.trim();
+  }
+  if (displayName && displayName.trim() !== "") {
+    authUpdates.displayName = displayName.trim();
+    docUpdates.name = displayName.trim();
+  }
+
+  try {
+    if (Object.keys(authUpdates).length > 0) {
+      await admin.auth().updateUser(uid, authUpdates);
+    }
+    if (Object.keys(docUpdates).length > 0) {
+      await targetRef.update(docUpdates);
+    }
+    return { ok: true };
+  } catch (err) {
+    if (err.code === "auth/email-already-exists") {
+      throw new HttpsError("already-exists", "Email already exists.");
+    }
+    if (err.code === "auth/invalid-email") {
+      throw new HttpsError("invalid-argument", "Please enter a valid email address.");
+    }
+    throw new HttpsError("internal", err.message);
+  }
 });
 
+// Admin (same business) or Super Admin creates a staff/doctor/admin auth account
 exports.createAuthAccount = onCall(opts, async (req) => {
   if (!req.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
-  
+
   const callerSnap = await db.doc(`users/${req.auth.uid}`).get();
-  if (!callerSnap.exists || callerSnap.data().role !== "admin") {
-    throw new HttpsError("permission-denied", "Only admins can create accounts.");
+  const callerRole = callerSnap.exists ? callerSnap.data().role : null;
+  if (callerRole !== "admin" && callerRole !== "super") {
+    throw new HttpsError("permission-denied", "Only admins or super admins can create accounts.");
   }
-  
-  const { email, password, displayName, role } = req.data || {};
-  if (!email || !password) throw new HttpsError("invalid-argument", "Missing email or password.");
-  
+
+  const { email, password, displayName, role, businessId } = req.data || {};
+  const trimEmail = (email || "").trim();
+  const trimPass = (password || "").trim();
+  const trimName = (displayName || "").trim();
+  if (!trimEmail || !trimPass) {
+    throw new HttpsError("invalid-argument", "Missing email or password.");
+  }
+  if (trimPass.length < 6) {
+    throw new HttpsError("invalid-argument", "Password must be at least 6 characters.");
+  }
+
+  const targetBizId = callerRole === "super" ? (businessId || "").trim() : callerSnap.data().businessId;
+  if (!targetBizId) {
+    throw new HttpsError("invalid-argument", "Missing businessId.");
+  }
+
+  const allowedRoles = callerRole === "super" ? ["admin", "staff", "doctor"] : ["staff", "doctor"];
+  const targetRole = allowedRoles.includes(role) ? role : (callerRole === "super" ? "admin" : "staff");
+
   try {
     const userRecord = await admin.auth().createUser({
-      email,
-      password,
-      displayName
+      email: trimEmail,
+      password: trimPass,
+      displayName: trimName || undefined,
     });
 
     await db.doc(`users/${userRecord.uid}`).set({
-      email,
-      name: displayName,
-      role: role || "staff",
-      businessId: callerSnap.data().businessId
+      email: trimEmail,
+      name: trimName || trimEmail,
+      role: targetRole,
+      businessId: targetBizId,
     });
 
     return { uid: userRecord.uid };
   } catch (err) {
-    if (err.code === 'auth/email-already-exists') {
-      throw new HttpsError('already-exists', 'Email already exists.');
+    if (err.code === "auth/email-already-exists") {
+      throw new HttpsError("already-exists", "Email already exists.");
+    }
+    if (err.code === "auth/invalid-email") {
+      throw new HttpsError("invalid-argument", "Please enter a valid email address.");
     }
     throw new HttpsError("internal", err.message);
   }
+});
+
+// Admin (same business) or Super Admin deletes a staff/doctor/admin account (Auth + Firestore)
+exports.deleteAuthAccount = onCall(opts, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  const { uid } = req.data || {};
+  if (!uid) throw new HttpsError("invalid-argument", "Missing uid.");
+  if (uid === req.auth.uid) {
+    throw new HttpsError("failed-precondition", "You cannot delete your own account.");
+  }
+
+  const callerSnap = await db.doc(`users/${req.auth.uid}`).get();
+  const callerRole = callerSnap.exists ? callerSnap.data().role : null;
+  if (callerRole !== "admin" && callerRole !== "super") {
+    throw new HttpsError("permission-denied", "Only admins or super admins can delete accounts.");
+  }
+
+  const targetRef = db.doc(`users/${uid}`);
+  const targetSnap = await targetRef.get();
+  if (!targetSnap.exists) {
+    throw new HttpsError("not-found", "Target user not found.");
+  }
+  const targetData = targetSnap.data();
+  if (targetData.role === "super") {
+    throw new HttpsError("permission-denied", "Cannot delete a super admin account.");
+  }
+  if (callerRole === "admin" && targetData.businessId !== callerSnap.data().businessId) {
+    throw new HttpsError("permission-denied", "Target user not in your business.");
+  }
+
+  try {
+    await admin.auth().deleteUser(uid);
+  } catch (err) {
+    if (err.code !== "auth/user-not-found") {
+      throw new HttpsError("internal", err.message);
+    }
+  }
+  await targetRef.delete();
+  return { ok: true };
 });
 
 const CATEGORY_ICON = { Hospitals: "🏥", Clinics: "💊", Banks: "🏦", Government: "🏛️", Restaurants: "🍽️" };

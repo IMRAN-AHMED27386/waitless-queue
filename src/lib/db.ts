@@ -433,10 +433,16 @@ export async function updateAuthAccount(data: { uid: string; email?: string; pas
   return res.data;
 }
 
-export async function createAuthAccount(data: { email: string; password?: string; displayName?: string, role?: string }) {
+export async function createAuthAccount(data: { email: string; password?: string; displayName?: string; role?: string; businessId?: string }) {
   const fn = httpsCallable(functions, "createAuthAccount");
   const res = await fn(data);
-  return (res.data as any).uid as string;
+  return (res.data as { uid: string }).uid;
+}
+
+export async function deleteAuthAccount(uid: string) {
+  const fn = httpsCallable(functions, "deleteAuthAccount");
+  const res = await fn({ uid });
+  return res.data as { ok: boolean };
 }
 
 /** Self-signup: creates the caller's business + links their account to it as admin. */
