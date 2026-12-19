@@ -383,6 +383,11 @@ function ServicePick({ biz, onPick }: { biz: MergedBiz; onPick: (s: Svc & { wait
           <h2 className="font-display text-xl font-bold text-ink mb-1.5">Not accepting tokens right now</h2>
           <p className="text-[0.85rem] text-ink-3 px-4">{biz.name} has paused its online queue. Please check back later or contact them directly.</p>
         </div>
+      ) : biz.services.length === 0 ? (
+        <div className="text-center py-12 px-6">
+          <div className="text-4xl mb-3">📋</div>
+          <p className="text-[0.9rem] font-semibold text-ink-2">No services available yet — please check back soon.</p>
+        </div>
       ) : (
       <>
       <p className="text-[0.85rem] font-bold text-ink-2 mb-3">Please choose a service</p>
