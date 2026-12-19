@@ -4,6 +4,7 @@ import {
   updateDoc, addDoc, getDoc, deleteDoc, serverTimestamp, setDoc,
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
+import { normalizePhoneE164 } from "./validation";
 
 export type Biz = {
   id: string; name: string; category: string; categoryIcon: string;
@@ -335,10 +336,13 @@ export function saveFeedback(data: { businessId: string; serviceId: string; toke
 
 const bizCache: Record<string, string> = {};
 
-export function listenTokensByPhone(phone: string, cb: (tokens: (Tok & { bizName?: string })[]) => void) {
-  if (!phone.trim()) { cb([]); return () => {}; }
+export function listenTokensByPhone(phone: string, cb: (tokens: (Tok & { bizName?: string })[]) => void, countryCode?: string) {
+  const trimmed = phone.trim();
+  if (!trimmed) { cb([]); return () => {}; }
+  const normalized = normalizePhoneE164(trimmed, countryCode);
+  const candidates = Array.from(new Set([normalized, trimmed].filter(Boolean)));
   return onSnapshot(
-    query(collection(db, "tokens"), where("phone", "==", phone.trim()), where("status", "in", ["waiting", "parked"])),
+    query(collection(db, "tokens"), where("phone", "in", candidates), where("status", "in", ["waiting", "parked"])),
     async (snap) => {
       const tokens = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Tok));
       // Enrich with business name

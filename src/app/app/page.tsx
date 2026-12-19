@@ -9,8 +9,9 @@ import {
   type Biz, type Svc, type Tok,
 } from "@/lib/db";
 import { setupPush, showLocalNotification } from "@/lib/messaging";
-import { countryByCode } from "@/lib/countries";
-import { validateName, sanitizeName, validatePhone, sanitizePhone, phonePlaceholder } from "@/lib/validation";
+import { countryByCode, DEFAULT_COUNTRIES, isActiveCountry, type Country } from "@/lib/countries";
+import { useCountry } from "@/components/CountryProvider";
+import { validateName, sanitizeName, validatePhone, sanitizePhone, phonePlaceholder, normalizePhoneE164 } from "@/lib/validation";
 const WA_NUMBER = process.env.NEXT_PUBLIC_WA_NUMBER ?? "";
 
 type Step = "discover" | "service" | "details" | "token" | "feedback";
@@ -38,6 +39,7 @@ const cardStyle = "text-left bg-white border border-border rounded-2xl p-4 flex 
 
 export default function CustomerApp() {
   const [step, setStep] = useState<Step>("discover");
+  const { country: visitorCountry, setCountry: setVisitorCountry, geoReady } = useCountry();
   const [bizList, setBizList] = useState<Biz[]>([]);
   const [svcList, setSvcList] = useState<Svc[]>([]);
   const [dbCategories, setDbCategories] = useState<Category[]>([]);
@@ -112,18 +114,20 @@ export default function CustomerApp() {
   }, [bizList, svcList]);
 
   const list = useMemo(() => merged.filter((b) =>
-    (cat === "All" || b.category === cat) && b.name.toLowerCase().includes(query.toLowerCase())
-  ), [merged, cat, query]);
+    (b.country ?? "").toUpperCase() === visitorCountry.code &&
+    (cat === "All" || b.category === cat) &&
+    b.name.toLowerCase().includes(query.toLowerCase())
+  ), [merged, visitorCountry.code, cat, query]);
 
   const biz = merged.find((b) => b.id === bizId) ?? null;
   const svc = biz?.services.find((s) => s.id === svcId) ?? null;
   const stepIndex = STEP_ORDER.indexOf(step);
 
-  async function generate(): Promise<boolean> {
+  async function generate(normalizedPhone?: string): Promise<boolean> {
     if (!bizId || !svcId) return false;
     setIssueError("");
     try {
-      const t = await issueToken(bizId, svcId, { name, phone, priority });
+      const t = await issueToken(bizId, svcId, { name, phone: normalizedPhone ?? phone, priority });
       const token = { id: t.id, businessId: bizId, serviceId: svcId, number: t.number, numericValue: t.numericValue };
       setIssued(token);
       try { localStorage.setItem("waitless-active-token", JSON.stringify(token)); } catch {}
@@ -187,7 +191,7 @@ export default function CustomerApp() {
           ))}
         </div>
 
-        {step === "discover" && <Discover list={list} loaded={loaded} cat={cat} setCat={setCat} query={query} setQuery={setQuery} onPick={(b) => { setBizId(b.id); setStep("service"); }} dbCategories={dbCategories} />}
+        {step === "discover" && <Discover list={list} loaded={loaded && geoReady} cat={cat} setCat={setCat} query={query} setQuery={setQuery} onPick={(b) => { setBizId(b.id); setStep("service"); }} dbCategories={dbCategories} visitorCountry={visitorCountry} setVisitorCountry={setVisitorCountry} />}
         {step === "service" && biz && (
           biz.featureToggles?.booking === false 
             ? <div className="text-center py-12 px-6"><div className="text-3xl mb-3">🛑</div><div className="font-bold text-ink text-lg mb-2">Online Booking Disabled</div><div className="text-ink-3 font-medium">Please visit the counter physically to get a token.</div></div>
@@ -198,7 +202,7 @@ export default function CustomerApp() {
         {step === "details" && biz && svc && (
           biz.featureToggles?.guest === false 
             ? <div className="text-center py-12 px-6"><div className="text-3xl mb-3">🔒</div><div className="font-bold text-ink text-lg mb-2">Login Required</div><div className="text-ink-3 font-medium">Guest booking is disabled for this business. You must log in to join the queue.</div><Link href="/login" className="mt-4 block py-3 rounded-xl bg-acc text-white font-bold text-[0.85rem]">Log In</Link></div>
-            : <Details biz={biz} svc={svc} name={name} setName={setName} phone={phone} setPhone={setPhone} priority={priority} setPriority={setPriority} onSubmit={generate} errorMsg={issueError} />
+            : <Details biz={biz} svc={svc} visitorCountry={visitorCountry} name={name} setName={setName} phone={phone} setPhone={setPhone} priority={priority} setPriority={setPriority} onSubmit={generate} errorMsg={issueError} />
         )}
         {step === "token" && biz && issued && (
           <TokenView biz={biz} issued={issued} onCancel={doCancel} onDone={() => setStep("feedback")} />
@@ -233,8 +237,8 @@ function SectionTitle({ t, s }: { t: string; s?: string }) {
   );
 }
 
-function Discover({ list, loaded, cat, setCat, query, setQuery, onPick, dbCategories }: {
-  list: MergedBiz[]; loaded: boolean; cat: string; setCat: (c: string) => void; query: string; setQuery: (q: string) => void; onPick: (b: MergedBiz) => void; dbCategories: Category[];
+function Discover({ list, loaded, cat, setCat, query, setQuery, onPick, dbCategories, visitorCountry, setVisitorCountry }: {
+  list: MergedBiz[]; loaded: boolean; cat: string; setCat: (c: string) => void; query: string; setQuery: (q: string) => void; onPick: (b: MergedBiz) => void; dbCategories: Category[]; visitorCountry: Country; setVisitorCountry: (code: string) => void;
 }) {
   const [recoverPhone, setRecoverPhone] = useState("");
   const [recoveredTokens, setRecoveredTokens] = useState<(Tok & { bizName?: string })[]>([]);
@@ -253,9 +257,9 @@ function Discover({ list, loaded, cat, setCat, query, setQuery, onPick, dbCatego
     const unsub = listenTokensByPhone(debouncedPhone.trim(), (tokens) => {
       setRecoveredTokens(tokens);
       setRecovering(false);
-    });
+    }, visitorCountry.code);
     return unsub;
-  }, [debouncedPhone]);
+  }, [debouncedPhone, visitorCountry.code]);
 
   return (
     <div>
@@ -266,7 +270,7 @@ function Discover({ list, loaded, cat, setCat, query, setQuery, onPick, dbCatego
         </div>
         <p className="text-[0.8rem] text-ink-3 mb-3">Enter the phone number you used to join a queue</p>
         <input value={recoverPhone} onChange={(e) => setRecoverPhone(e.target.value)}
-          placeholder="Phone (e.g. +960 7771234)" inputMode="tel" className={inputStyle} />
+          placeholder={`Phone (e.g. ${phonePlaceholder(visitorCountry.code)})`} inputMode="tel" className={inputStyle} />
         {recovering && <div className="text-xs text-ink-3 mt-2">Searching…</div>}
         {recoveredTokens.length > 0 && (
           <div className="flex flex-col gap-2 mt-3">
@@ -292,7 +296,22 @@ function Discover({ list, loaded, cat, setCat, query, setQuery, onPick, dbCatego
         )}
       </div>
 
-      <SectionTitle t="Find a place" s="Join a queue from your phone" />
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-[1.6rem] font-bold text-ink leading-tight">Find a place</h1>
+          <p className="text-[0.85rem] text-ink-3 mt-1">Showing queues in {visitorCountry.name}</p>
+        </div>
+        <select
+          value={visitorCountry.code}
+          onChange={(e) => setVisitorCountry(e.target.value)}
+          aria-label="Select country"
+          className="shrink-0 mt-1 text-[0.78rem] font-bold px-3 py-1.5 rounded-full border border-border bg-white text-ink-2 outline-none focus:border-acc shadow-sm cursor-pointer hover:border-acc transition max-w-[155px] truncate"
+        >
+          {DEFAULT_COUNTRIES.map((c) => (
+            <option key={c.code} value={c.code}>{c.flag} {c.name}</option>
+          ))}
+        </select>
+      </div>
       <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="🔍  Search businesses…" className={`${inputStyle} mb-4`} />
       
       <div className="flex gap-2.5 overflow-x-auto pb-2 mb-4 -mx-1 px-1 no-scrollbar">
@@ -335,7 +354,13 @@ function Discover({ list, loaded, cat, setCat, query, setQuery, onPick, dbCatego
           </button>
           );
         })}
-        {loaded && list.length === 0 && <div className="text-center text-sm text-ink-3 py-10">No businesses match your search.</div>}
+        {loaded && list.length === 0 && (
+          <div className="text-center text-sm text-ink-3 py-10">
+            {query.trim() || cat !== "All"
+              ? "No businesses match your search."
+              : `No businesses available in ${visitorCountry.name} yet.`}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -382,14 +407,19 @@ function ServicePick({ biz, onPick }: { biz: MergedBiz; onPick: (s: Svc & { wait
   );
 }
 
-function Details({ biz, svc, name, setName, phone, setPhone, priority, setPriority, onSubmit, errorMsg }: {
-  biz: MergedBiz; svc: Svc; name: string; setName: (v: string) => void; phone: string; setPhone: (v: string) => void; priority: string; setPriority: (v: string) => void; onSubmit: () => Promise<boolean>; errorMsg?: string;
+function Details({ biz, svc, visitorCountry, name, setName, phone, setPhone, priority, setPriority, onSubmit, errorMsg }: {
+  biz: MergedBiz; svc: Svc; visitorCountry: Country; name: string; setName: (v: string) => void; phone: string; setPhone: (v: string) => void; priority: string; setPriority: (v: string) => void; onSubmit: (normalizedPhone?: string) => Promise<boolean>; errorMsg?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [nameErr, setNameErr] = useState<string | null>(null);
   const [phoneErr, setPhoneErr] = useState<string | null>(null);
 
-  const countryCode = biz.country || "US";
+  const defaultPhoneCountry = isActiveCountry(biz.country) ? biz.country!.toUpperCase() : visitorCountry.code;
+  const [phoneCountry, setPhoneCountry] = useState(defaultPhoneCountry);
+
+  useEffect(() => {
+    setPhoneCountry(defaultPhoneCountry);
+  }, [biz.id, defaultPhoneCountry]);
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const sanitized = sanitizeName(e.target.value);
@@ -405,17 +435,18 @@ function Details({ biz, svc, name, setName, phone, setPhone, priority, setPriori
 
   const handleSubmit = async () => {
     const nErr = validateName(name);
-    const pErr = validatePhone(phone, countryCode);
+    const pErr = validatePhone(phone, phoneCountry);
     setNameErr(nErr);
     setPhoneErr(pErr);
     if (nErr || pErr) return;
     setBusy(true);
-    const ok = await onSubmit();
+    const e164 = normalizePhoneE164(phone, phoneCountry);
+    const ok = await onSubmit(e164);
     if (!ok) setBusy(false);
   };
 
   const valid = name.trim() && phone.trim() && !nameErr && !phoneErr;
-  const placeholder = phonePlaceholder(countryCode);
+  const placeholder = phonePlaceholder(phoneCountry, true);
 
   return (
     <div>
@@ -426,11 +457,23 @@ function Details({ biz, svc, name, setName, phone, setPhone, priority, setPriori
           <input value={name} onChange={handleNameChange} placeholder="Your name" className={`${inputStyle} ${nameErr ? "!border-red-400 !bg-red-50/30" : ""}`} />
           {nameErr && <span className="block text-[0.75rem] text-red-500 font-medium mt-1">{nameErr}</span>}
         </label>
-        <label className="block">
+        <div className="block">
           <span className="block text-[0.81rem] font-semibold text-ink-2 mb-1.5">Phone number</span>
-          <input value={phone} onChange={handlePhoneChange} placeholder={placeholder} inputMode="tel" className={`${inputStyle} ${phoneErr ? "!border-red-400 !bg-red-50/30" : ""}`} />
+          <div className="flex gap-2">
+            <select
+              value={phoneCountry}
+              onChange={(e) => { setPhoneCountry(e.target.value); if (phoneErr) setPhoneErr(null); }}
+              aria-label="Country code"
+              className="shrink-0 px-2.5 py-3 rounded-xl border border-border bg-white text-[14px] font-semibold text-ink outline-none focus:border-acc focus:shadow-[0_0_0_3px_rgba(49,92,255,0.1)] transition-all cursor-pointer"
+            >
+              {DEFAULT_COUNTRIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.flag} {c.phonePrefix}</option>
+              ))}
+            </select>
+            <input value={phone} onChange={handlePhoneChange} placeholder={placeholder} inputMode="tel" className={`${inputStyle} flex-1 min-w-0 ${phoneErr ? "!border-red-400 !bg-red-50/30" : ""}`} />
+          </div>
           {phoneErr && <span className="block text-[0.75rem] text-red-500 font-medium mt-1">{phoneErr}</span>}
-        </label>
+        </div>
         <label className="block">
           <span className="block text-[0.81rem] font-semibold text-ink-2 mb-1.5">Priority</span>
           <select value={priority} onChange={(e) => setPriority(e.target.value)} className={inputStyle}>

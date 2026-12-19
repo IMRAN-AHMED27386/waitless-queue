@@ -74,6 +74,35 @@ async function waSend(biz, tok, text) {
   } catch (e) { console.error("waSend failed:", e.message); }
 }
 
+const PHONE_PREFIX_RULES = {
+  IN: { prefix: "+91", digits: [10, 10] },
+  MV: { prefix: "+960", digits: [7, 7] },
+  SA: { prefix: "+966", digits: [9, 9] },
+  AE: { prefix: "+971", digits: [9, 9] },
+  BD: { prefix: "+880", digits: [10, 10] },
+  ID: { prefix: "+62", digits: [9, 13] },
+  MY: { prefix: "+60", digits: [9, 11] },
+  SG: { prefix: "+65", digits: [8, 8] },
+  GB: { prefix: "+44", digits: [10, 10] },
+  US: { prefix: "+1", digits: [10, 10] },
+};
+
+function normalizePhoneE164(phone, countryCode) {
+  const raw = (phone || "").trim();
+  if (!raw || raw === "-") return raw;
+  const digits = raw.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  const rule = (countryCode && PHONE_PREFIX_RULES[String(countryCode).toUpperCase()]) || null;
+  if (raw.startsWith("+")) return `+${digits}`;
+  if (!rule) return `+${digits}`;
+  const prefixDigits = rule.prefix.replace(/[^\d]/g, "");
+  if (prefixDigits && digits.startsWith(prefixDigits) && digits.length >= prefixDigits.length + rule.digits[0]) {
+    return `+${digits}`;
+  }
+  const local = digits.startsWith("0") && digits.length === rule.digits[1] + 1 ? digits.slice(1) : digits;
+  return `${rule.prefix}${local}`;
+}
+
 // Customer takes a token. Server controls the number atomically, enforces the
 // business's plan (suspension, free-plan monthly cap) and counts monthly usage.
 // Also prevents the same phone from taking duplicate tokens for the same service.
@@ -88,18 +117,24 @@ exports.issueToken = onCall(opts, async (req) => {
     throw new HttpsError("invalid-argument", "Name can only contain letters, spaces, hyphens, and apostrophes.");
   if (trimName && (trimName.length < 2 || trimName.length > 80))
     throw new HttpsError("invalid-argument", "Name must be between 2 and 80 characters.");
-  if (trimPhone) {
+  if (trimPhone && trimPhone !== "-") {
     const digits = trimPhone.replace(/[^\d]/g, "");
     if (digits.length < 7 || digits.length > 15)
       throw new HttpsError("invalid-argument", "Phone number must be between 7 and 15 digits.");
   }
 
-  // ── Duplicate check: same phone + same service + still active → block ──
-  if (phone && phone.trim()) {
+  const bizRef = db.doc(`businesses/${businessId}`);
+  const preBizSnap = await bizRef.get();
+  const preBizCountry = preBizSnap.exists ? (preBizSnap.data().country || "IN") : "IN";
+  const normalizedPhone = trimPhone ? normalizePhoneE164(trimPhone, preBizCountry) : "";
+
+  // ── Duplicate check: same phone (E.164 or legacy raw) + same service + still active → block ──
+  if (normalizedPhone && normalizedPhone !== "-") {
+    const phoneCandidates = Array.from(new Set([normalizedPhone, trimPhone].filter(Boolean)));
     const dupSnap = await db.collection("tokens")
       .where("businessId", "==", businessId)
       .where("serviceId", "==", serviceId)
-      .where("phone", "==", phone.trim())
+      .where("phone", "in", phoneCandidates)
       .where("status", "in", ["waiting", "parked"])
       .limit(1).get();
     if (!dupSnap.empty) {
@@ -109,7 +144,6 @@ exports.issueToken = onCall(opts, async (req) => {
     }
   }
 
-  const bizRef = db.doc(`businesses/${businessId}`);
   const serviceRef = db.doc(`businesses/${businessId}/services/${serviceId}`);
   const tokenRef = db.collection("tokens").doc();
   let out = null;
@@ -135,7 +169,7 @@ exports.issueToken = onCall(opts, async (req) => {
     tx.update(bizRef, { monthlyTokens: used + 1, tokensMonthKey: key });
     tx.set(tokenRef, {
       businessId, serviceId, prefix: s.prefix, numericValue: next, number,
-      customerName: name || "Guest", phone: phone || "", priority: priority || "regular",
+      customerName: name || "Guest", phone: normalizedPhone || "", priority: priority || "regular",
       status: "waiting", createdAt: FieldValue.serverTimestamp(),
       // Short code the customer texts us on WhatsApp to link their number.
       waCode: Math.random().toString(36).slice(2, 8).toUpperCase(),

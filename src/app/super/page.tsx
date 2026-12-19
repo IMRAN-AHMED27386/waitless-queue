@@ -69,7 +69,7 @@ export default function Super() {
   const [query, setQuery] = useState("");
   const [plan, setPlan] = useState("All Plans");
   const [modal, setModal] = useState<null | { mode: "new" } | { mode: "manage"; row: Row }>(null);
-  const [form, setForm] = useState({ name: "", category: "", country: "US", location: "", plan: "free", status: "active", billingCycle: "monthly", monthlyTokens: 0 });
+  const [form, setForm] = useState({ name: "", category: "", country: "IN", location: "", plan: "free", status: "active", billingCycle: "monthly", monthlyTokens: 0 });
   const [toast, setToast] = useState<string | null>(null);
   const [cats, setCats] = useState<Category[]>([]);
   const [catModal, setCatModal] = useState<null | { mode: "new" } | { mode: "edit"; original: string }>(null);
@@ -82,8 +82,8 @@ export default function Super() {
   const adminByBiz = useMemo(() => { const m: Record<string, StaffUser> = {}; admins.forEach(a => { if (a.businessId) m[a.businessId] = a; }); return m; }, [admins]);
 
   function flash(m: string) { setToast(m); window.setTimeout(() => setToast(null), 2000); }
-  function openNew() { setForm({ name: "", category: cats[0]?.name ?? "", country: "US", location: "", plan: "free", status: "active", billingCycle: "monthly", monthlyTokens: 0 }); setModal({ mode: "new" }); }
-  function openManage(r: Row) { setForm({ name: r.name, category: r.category, country: r.country ?? "US", location: r.location, plan: r.plan ?? "free", status: r.status ?? "active", billingCycle: r.billingCycle ?? "monthly", monthlyTokens: r.monthlyTokens ?? 0 }); setModal({ mode: "manage", row: r }); }
+  function openNew() { setForm({ name: "", category: cats[0]?.name ?? "", country: "IN", location: "", plan: "free", status: "active", billingCycle: "monthly", monthlyTokens: 0 }); setModal({ mode: "new" }); }
+  function openManage(r: Row) { setForm({ name: r.name, category: r.category, country: r.country ?? "IN", location: r.location, plan: r.plan ?? "free", status: r.status ?? "active", billingCycle: r.billingCycle ?? "monthly", monthlyTokens: r.monthlyTokens ?? 0 }); setModal({ mode: "manage", row: r }); }
   
   async function save() {
     if (modal?.mode === "new") {
@@ -263,7 +263,7 @@ export default function Super() {
                       <tr key={r.id} className="group hover:bg-surface-2 transition-colors border-b border-border/50 last:border-0">
                         <td className="py-4 pr-3">
                           <div className="font-bold text-ink text-[1.05rem]">{r.name}</div>
-                          <div className="text-[0.8rem] text-ink-3 font-medium mt-1 flex items-center gap-1.5">{countryByCode(r.country ?? "US")?.flag} {r.location}</div>
+                          <div className="text-[0.8rem] text-ink-3 font-medium mt-1 flex items-center gap-1.5">{countryByCode(r.country ?? "IN")?.flag} {r.location}</div>
                           {adminByBiz[r.id] && <div className="text-[0.75rem] text-ink-3/70 font-medium mt-0.5 truncate max-w-[220px]" title={adminByBiz[r.id].email}>✉️ {adminByBiz[r.id].email}</div>}
                         </td>
                         <td className="py-4 pr-3 text-[0.9rem] font-medium text-ink whitespace-nowrap">{r.categoryIcon} {r.category}</td>

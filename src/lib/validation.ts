@@ -70,8 +70,38 @@ export function sanitizePhone(value: string): string {
 }
 
 /**
+ * Normalize a phone number to E.164 format (e.g. "+9607771234", "+919876543210").
+ * Strips spaces/dashes, optional leading trunk zero (e.g. "09876543210" -> "+919876543210"),
+ * and avoids duplicating the country prefix if the user already typed it.
+ */
+export function normalizePhoneE164(phone: string, countryCode?: string): string {
+  const raw = phone.trim();
+  if (!raw) return "";
+  const digits = stripPhone(raw);
+  if (!digits) return "";
+
+  const rule = (countryCode && PHONE_RULES[countryCode.toUpperCase()]) || DEFAULT_PHONE_RULE;
+  const prefixDigits = stripPhone(rule.prefix);
+
+  // Already prefixed with country digits (e.g. "+91 9876543210" or "919876543210")
+  if (raw.startsWith("+")) {
+    return `+${digits}`;
+  }
+  if (prefixDigits && digits.startsWith(prefixDigits) && digits.length >= prefixDigits.length + rule.digits[0]) {
+    return `+${digits}`;
+  }
+
+  // Strip single leading trunk zero for local numbers (IN, SA, AE, etc.)
+  const local = digits.startsWith("0") && digits.length === rule.digits[1] + 1
+    ? digits.slice(1)
+    : digits;
+
+  return prefixDigits ? `${rule.prefix}${local}` : `+${local}`;
+}
+
+/**
  * Validate a phone number against the country's standards.
- * @param phone  Raw user input (may include +, spaces, dashes).
+ * @param phone  Raw user input (may include +, spaces, dashes, or a leading 0).
  * @param countryCode  ISO 3166-1 alpha-2 code (e.g. "IN", "MV").
  * @returns Error message or null if valid.
  */
@@ -82,16 +112,12 @@ export function validatePhone(phone: string, countryCode?: string): string | nul
   const digits = stripPhone(raw);
   if (digits.length === 0) return "Phone number must contain digits.";
 
-  const rule = (countryCode && PHONE_RULES[countryCode]) || DEFAULT_PHONE_RULE;
+  const rule = (countryCode && PHONE_RULES[countryCode.toUpperCase()]) || DEFAULT_PHONE_RULE;
   const prefix = rule.prefix;
   const prefixDigits = stripPhone(prefix);
 
-  // Calculate expected total digit count (prefix digits + local digits)
-  const minTotal = prefixDigits.length + rule.digits[0];
-  const maxTotal = prefixDigits.length + rule.digits[1];
-
-  // If user included the country prefix, validate total length
-  if (digits.startsWith(prefixDigits)) {
+  // If user included the country prefix, validate the local part length
+  if (prefixDigits && digits.startsWith(prefixDigits) && (raw.startsWith("+") || digits.length > rule.digits[1])) {
     const localDigits = digits.slice(prefixDigits.length);
     if (localDigits.length < rule.digits[0])
       return `Phone number is too short. Expected ${rule.digits[0]} digits after ${prefix}.`;
@@ -100,10 +126,14 @@ export function validatePhone(phone: string, countryCode?: string): string | nul
     return null;
   }
 
-  // User entered just local digits (no prefix)
-  if (digits.length < rule.digits[0])
+  // Allow a single leading trunk zero for local input (e.g. 09876543210 in India)
+  const local = digits.startsWith("0") && digits.length === rule.digits[1] + 1
+    ? digits.slice(1)
+    : digits;
+
+  if (local.length < rule.digits[0])
     return `Phone number is too short. Expected at least ${rule.digits[0]} digits.`;
-  if (digits.length > rule.digits[1])
+  if (local.length > rule.digits[1])
     return `Phone number is too long. Expected at most ${rule.digits[1]} digits.`;
 
   return null;
@@ -118,10 +148,11 @@ export function getPhoneRule(countryCode: string): PhoneRule {
 
 /**
  * Generate a placeholder hint for a country's phone format.
+ * When `localOnly` is true, omits the country prefix (for use beside a prefix dropdown).
  */
-export function phonePlaceholder(countryCode: string): string {
-  const rule = PHONE_RULES[countryCode];
+export function phonePlaceholder(countryCode: string, localOnly = false): string {
+  const rule = PHONE_RULES[countryCode.toUpperCase()];
   if (!rule) return "Phone number";
   const digits = "X".repeat(rule.digits[0]);
-  return `${rule.prefix} ${digits}`;
+  return localOnly ? digits : `${rule.prefix} ${digits}`;
 }
