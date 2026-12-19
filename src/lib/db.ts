@@ -445,6 +445,13 @@ export async function deleteAuthAccount(uid: string) {
   return res.data as { ok: boolean };
 }
 
+/** Super Admin only: clears all tokens & feedback and resets service counters to 0. */
+export async function resetBusinessQueue(businessId: string) {
+  const fn = httpsCallable(functions, "resetBusinessQueue");
+  const res = await fn({ businessId });
+  return res.data as { ok: boolean; deletedTokens: number; deletedFeedback: number; resetServices: number };
+}
+
 /** Self-signup: creates the caller's business + links their account to it as admin. */
 export async function onboardBusiness(data: { businessName: string; category: string; country?: string; location: string; ownerName: string }) {
   const fn = httpsCallable(functions, "onboardBusiness");

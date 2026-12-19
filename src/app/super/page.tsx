@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listenBusinesses, addBusiness, updateBusiness, removeBusiness, listenCategories, addCategory, removeCategory, updateCategory, listenAllAdmins, createAuthAccount, updateAuthAccount, deleteAuthAccount, type Category, type StaffUser } from "@/lib/db";
+import { listenBusinesses, addBusiness, updateBusiness, removeBusiness, listenCategories, addCategory, removeCategory, updateCategory, listenAllAdmins, createAuthAccount, updateAuthAccount, deleteAuthAccount, resetBusinessQueue, type Category, type StaffUser } from "@/lib/db";
 import { useAuthGuard, signOutUser } from "@/lib/auth";
 import Modal, { Field, inputCls } from "@/components/Modal";
 import { DEFAULT_COUNTRIES, countryByCode } from "@/lib/countries";
@@ -78,6 +78,7 @@ export default function Super() {
   const [adminForm, setAdminForm] = useState({ name: "", email: "", password: "" });
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminErr, setAdminErr] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
 
   useEffect(() => listenBusinesses((b) => { setRows(b as Row[]); setLoaded(true); }), []);
   useEffect(() => listenCategories(setCats), []);
@@ -133,6 +134,21 @@ export default function Super() {
       setAdminBusy(false);
     }
   }
+  async function handleResetQueue(row: Row) {
+    if (resetBusy) return;
+    if (!confirm(`Reset test queue for "${row.name}"?\n\nThis will permanently delete all tokens and feedback for this business and reset every service counter to 0.\n\nBranches, services, rooms, accounts, and settings will be kept.`)) return;
+    setResetBusy(true);
+    try {
+      const res = await resetBusinessQueue(row.id);
+      setForm((prev) => ({ ...prev, monthlyTokens: 0 }));
+      flash(`Queue reset · ${res.deletedTokens} tokens cleared, ${res.resetServices} services reset`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : "Failed to reset queue.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   async function removeAdmin(admin: StaffUser) {
     if (!confirm(`Delete admin account "${admin.email}"? They will immediately lose login access.`)) return;
     setAdminBusy(true);
@@ -514,6 +530,17 @@ export default function Super() {
           )}
 
           <button onClick={save} disabled={!form.name.trim()} className="w-full mt-6 py-3.5 rounded-[14px] font-bold text-white transition shadow-[0_10px_24px_rgba(114,9,183,0.3)] hover:-translate-y-px disabled:opacity-50" style={{ background: "#7209b7" }}>{modal.mode === "new" ? "Onboard Business" : "Save Changes"}</button>
+          {modal.mode === "manage" && (
+            <button
+              type="button"
+              onClick={() => handleResetQueue(modal.row)}
+              disabled={resetBusy}
+              className="w-full mt-3 py-3.5 rounded-[14px] font-bold border transition shadow-sm disabled:opacity-50"
+              style={{ borderColor: "rgba(247,127,0,.45)", color: "var(--wn)", background: "rgba(247,127,0,.06)" }}
+            >
+              {resetBusy ? "Resetting queue…" : "Reset Test Queue (Clear Tokens)"}
+            </button>
+          )}
           {modal.mode === "manage" && (
             <button onClick={async () => {
               if (confirm(`Are you sure you want to completely delete ${modal.row.name}? This action cannot be undone.`)) {

@@ -820,3 +820,69 @@ exports.doctorCompleteToken = onCall(opts, async (req) => {
   return { ok: true };
 });
 
+// Super Admin resets a business's test queue (deletes tokens & feedback, resets counters).
+// Keeps branches, services, rooms, staff/doctor/admin logins, branding, and billing intact.
+exports.resetBusinessQueue = onCall(opts, async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "Sign-in required.");
+  const callerSnap = await db.doc(`users/${req.auth.uid}`).get();
+  if (!callerSnap.exists || callerSnap.data().role !== "super") {
+    throw new HttpsError("permission-denied", "Only super admins can reset a business queue.");
+  }
+
+  const { businessId } = req.data || {};
+  if (!businessId || typeof businessId !== "string") {
+    throw new HttpsError("invalid-argument", "Missing businessId.");
+  }
+
+  const bizRef = db.doc(`businesses/${businessId}`);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new HttpsError("not-found", "Business not found.");
+  }
+
+  async function deleteInChunks(docs) {
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = db.batch();
+      docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  }
+
+  const [tokSnap, fbSnap, svcSnap] = await Promise.all([
+    db.collection("tokens").where("businessId", "==", businessId).get(),
+    db.collection("feedback").where("businessId", "==", businessId).get(),
+    bizRef.collection("services").get(),
+  ]);
+
+  await deleteInChunks(tokSnap.docs);
+  await deleteInChunks(fbSnap.docs);
+
+  if (!svcSnap.empty) {
+    const svcBatch = db.batch();
+    svcSnap.docs.forEach((d) => {
+      svcBatch.update(d.ref, {
+        currentServing: 0,
+        lastIssued: 0,
+        delayMins: 0,
+        delayAt: FieldValue.delete(),
+        lastAdvanceAt: FieldValue.delete(),
+        recentGaps: [],
+        paceMins: FieldValue.delete(),
+      });
+    });
+    await svcBatch.commit();
+  }
+
+  await bizRef.update({
+    monthlyTokens: 0,
+    tokensMonthKey: monthKey(),
+  });
+
+  return {
+    ok: true,
+    deletedTokens: tokSnap.size,
+    deletedFeedback: fbSnap.size,
+    resetServices: svcSnap.size,
+  };
+});
+
